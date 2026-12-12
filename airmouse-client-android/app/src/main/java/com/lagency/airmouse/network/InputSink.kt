@@ -7,9 +7,10 @@ package com.lagency.airmouse.network
 interface InputSink {
     /**
      * Relative motion sample. [timeMs] is on the SystemClock.elapsedRealtime() timeline
-     * (use [MotionClock.fromUptime] for MotionEvent times). dx/dy in pixels, scroll in wheel units (120 = 1 notch).
+     * (use [MotionClock.fromUptime] for MotionEvent times). dx/dy in pixels, scroll/hscroll in wheel units
+     * (120 = 1 notch; hscroll > 0 scrolls right).
      */
-    fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float)
+    fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float = 0f, hscroll: Float = 0f)
 
     /** A discrete input event (button / key / text). Delivered strictly in call order. */
     fun post(action: String, payload: String)

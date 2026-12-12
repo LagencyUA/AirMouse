@@ -75,8 +75,8 @@ class NetworkService : InputSink {
 
     // ---- InputSink ----------------------------------------------------------------------
 
-    override fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float) {
-        motion.addSample(timeMs, dx, dy, scroll)
+    override fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float, hscroll: Float) {
+        motion.addSample(timeMs, dx, dy, scroll, hscroll)
     }
 
     override fun post(action: String, payload: String) {

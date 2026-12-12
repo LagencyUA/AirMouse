@@ -23,7 +23,7 @@ internal class MotionChannel(
     private val onRtt: (Int) -> Unit,
     private val onTransport: (udp: Boolean) -> Unit
 ) {
-    private class Sample(val t: Int, val x: Int, val y: Int, val s: Int)
+    private class Sample(val t: Int, val x: Int, val y: Int, val s: Int, val h: Int)
 
     private val queue = LinkedBlockingQueue<Sample>()
     @Volatile private var running = false
@@ -36,6 +36,7 @@ internal class MotionChannel(
     private var accX = 0.0
     private var accY = 0.0
     private var accS = 0.0
+    private var accH = 0.0
 
     // Sender-thread state
     private var seq = 0
@@ -43,6 +44,7 @@ internal class MotionChannel(
     private var fbX = 0 // what has already been delivered through the TCP fallback
     private var fbY = 0
     private var fbS = 0
+    private var fbH = 0
 
     fun start(host: InetAddress, udpPort: Int, token: Int) {
         stop()
@@ -50,8 +52,8 @@ internal class MotionChannel(
         running = true
         udpReady = false
         seq = 0
-        accX = 0.0; accY = 0.0; accS = 0.0
-        fbX = 0; fbY = 0; fbS = 0
+        accX = 0.0; accY = 0.0; accS = 0.0; accH = 0.0
+        fbX = 0; fbY = 0; fbS = 0; fbH = 0
         queue.clear()
 
         if (udpPort > 0) {
@@ -87,15 +89,16 @@ internal class MotionChannel(
     }
 
     /** UI thread. Never blocks. */
-    fun addSample(timeMs: Int, dx: Float, dy: Float, scroll: Float) {
+    fun addSample(timeMs: Int, dx: Float, dy: Float, scroll: Float, hscroll: Float) {
         if (!running) return
-        accX += dx; accY += dy; accS += scroll
+        accX += dx; accY += dy; accS += scroll; accH += hscroll
         queue.offer(
             Sample(
                 timeMs,
                 (accX * 256.0).roundToInt(),
                 (accY * 256.0).roundToInt(),
-                (accS * 256.0).roundToInt()
+                (accS * 256.0).roundToInt(),
+                (accH * 256.0).roundToInt()
             )
         )
     }
@@ -155,6 +158,7 @@ internal class MotionChannel(
                 val dx = (last.x - fbX) / 256
                 val dy = (last.y - fbY) / 256
                 val ds = (last.s - fbS) / 256
+                val dh = (last.h - fbH) / 256
                 if (dx != 0 || dy != 0) {
                     fbX += dx * 256; fbY += dy * 256
                     tcpPost("mouse_move", "{\"DX\":$dx,\"DY\":$dy}")
@@ -163,9 +167,13 @@ internal class MotionChannel(
                     fbS += ds * 256
                     tcpPost("mouse_scroll", "{\"Scroll\":$ds}")
                 }
+                if (dh != 0) {
+                    fbH += dh * 256
+                    tcpPost("mouse_hscroll", "{\"Scroll\":$dh}")
+                }
             } else {
                 // keep fallback counters aligned so a later switch back does not replay old motion
-                fbX = last.x; fbY = last.y; fbS = last.s
+                fbX = last.x; fbY = last.y; fbS = last.s; fbH = last.h
             }
         }
     }
@@ -174,7 +182,7 @@ internal class MotionChannel(
         val sock = socket ?: return
         buf.clear()
         buf.put('A'.code.toByte()).put('M'.code.toByte()).put(Wire.TYPE_MOTION).put(0.toByte())
-        buf.putInt(token).putInt(seq++).putInt(s.t).putInt(s.x).putInt(s.y).putInt(s.s)
+        buf.putInt(token).putInt(seq++).putInt(s.t).putInt(s.x).putInt(s.y).putInt(s.s).putInt(s.h)
         try {
             sock.send(DatagramPacket(buf.array(), Wire.MOTION_SIZE))
         } catch (e: Exception) {

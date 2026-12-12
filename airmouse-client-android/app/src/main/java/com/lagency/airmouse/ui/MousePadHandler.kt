@@ -10,191 +10,221 @@ import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.network.InputSink
 import com.lagency.airmouse.network.MotionClock
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * Touchpad gestures. Same behaviour as before (tap = LMB, two-finger tap = RMB, hold = drag,
- * two-finger scroll, second finger while moving = LMB), but motion is no longer polled:
+ * Touchpad gestures.
  *
- *  - every touch sample, including the batched history inside a MotionEvent, is forwarded
- *    immediately with its own timestamp; the host re-times them (see MotionPlayer on the host);
- *  - fractional pixels are kept (no Int truncation), scroll is continuous (no threshold).
+ *  one finger        move; tap = left click; press & hold = drag
+ *  second finger     tap = right click; while the first finger is moving = left click (assist)
+ *  two fingers       vertical + horizontal scroll (soft axis lock) or pinch zoom, decided by what moves first
+ *
+ * Motion is event driven: every touch sample (including the batched history of a MotionEvent) is forwarded
+ * with its own timestamp, the host re-times it. Fractional pixels are preserved, scroll is continuous.
  */
 class MousePadHandler(
     private val sink: () -> InputSink?,
     private val settings: SettingsManager
 ) {
+    private enum class Mode { NONE, MOVE, DRAG, TWO_UNDECIDED, SCROLL, PINCH }
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var view: View? = null
+    private var mode = Mode.NONE
 
-    private enum class TouchMode { NONE, MOVE, DRAG, SCROLL }
-
-    private var touchMode = TouchMode.NONE
+    // one-finger state
     private var activePointerId = -1
     private var lastX = 0f
     private var lastY = 0f
     private var downX = 0f
     private var downY = 0f
-    private var lastScrollY = 0f
-    private var scrollStartY = 0f
     private var lastSampleTime = 0L
     private var smoothedSpeed = 0f
-
-    private var dragPressed = false
     private var tapDownTime = 0L
-    private var secondFingerTapTime = 0L
-    private val baseScrollFactor = 1.5f
-
     private var movedEnough = false
     private var primaryWasMoving = false
-    private var secondFingerAssist = false
-    private var scrolledEnough = false
+    private var dragPressed = false
 
+    // two-finger state
+    private var twoStartTime = 0L
+    private var twoStartCx = 0f
+    private var twoStartCy = 0f
+    private var twoStartDist = 0f
+    private var lastCx = 0f
+    private var lastCy = 0f
+    private var lastDist = 0f
+    private var assistClick = false
+    private var zoomAccumulator = 0f
+
+    // per gesture settings (read once on ACTION_DOWN)
     private var slopPx = 0f
     private var haptics = true
     private var accelStrength = 0f
     private var scrollSign = 1f
 
-    private var view: View? = null
+    private companion object {
+        const val TAP_MAX_MS = 180L
+        const val HOLD_TO_DRAG_MS = 250L
+        const val BASE_SCROLL_FACTOR = 1.5f
+        const val PINCH_UNITS_PER_PX = 2.0f   // wheel units per pixel of finger spread
+        const val ZOOM_STEP_UNITS = 24f       // send a zoom event once this much has accumulated
+    }
 
     private val dragRunnable = Runnable {
-        if (touchMode == TouchMode.MOVE && !movedEnough) {
-            sendButton("left", "down")
+        if (mode == Mode.MOVE && !movedEnough) {
+            button("left", "down")
             dragPressed = true
-            touchMode = TouchMode.DRAG
+            mode = Mode.DRAG
             if (haptics) view?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
 
-    fun handleTouch(view: View, control: ControlElement, event: MotionEvent) {
-        this.view = view
-        val sensitivity = control.sensitivity
-        val scrollSensitivity = control.scrollSensitivity * baseScrollFactor
-
+    fun handleTouch(v: View, control: ControlElement, event: MotionEvent) {
+        view = v
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                // Receive every touch sample at full panel rate instead of once per frame.
-                view.parent?.requestDisallowInterceptTouchEvent(true)
-                view.requestUnbufferedDispatch(event)
-
-                slopPx = ViewConfiguration.get(view.context).scaledTouchSlop.toFloat()
-                haptics = settings.haptics
-                accelStrength = when (settings.acceleration) { 1 -> 0.6f; 2 -> 1.2f; 3 -> 2.0f; else -> 0f }
-                scrollSign = if (settings.naturalScroll) 1f else -1f
-
-                activePointerId = event.getPointerId(0)
-                tapDownTime = System.currentTimeMillis()
-                lastX = event.x; lastY = event.y
-                downX = event.x; downY = event.y
-                lastSampleTime = event.eventTime
-                smoothedSpeed = 0f
-                movedEnough = false
-                primaryWasMoving = false
-                secondFingerAssist = false
-                scrolledEnough = false
-                touchMode = TouchMode.MOVE
-
-                // anchor sample so the host does not interpolate across the idle gap
-                sink()?.sendMotion(MotionClock.fromUptime(event.eventTime), 0f, 0f, 0f)
-                mainHandler.postDelayed(dragRunnable, 250)
-            }
-
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                mainHandler.removeCallbacks(dragRunnable)
-                if (event.pointerCount == 2) {
-                    secondFingerTapTime = System.currentTimeMillis()
-                    if (primaryWasMoving) {
-                        secondFingerAssist = true
-                    } else {
-                        lastScrollY = (event.getY(0) + event.getY(1)) / 2f
-                        scrollStartY = lastScrollY
-                        scrolledEnough = false
-                        touchMode = TouchMode.SCROLL
-                    }
-                }
-            }
-
-            MotionEvent.ACTION_MOVE -> when (touchMode) {
-                TouchMode.MOVE, TouchMode.DRAG -> {
-                    val idx = event.findPointerIndex(activePointerId).let { if (it < 0) 0 else it }
-                    // history first (older samples), then the current one
-                    val n = event.historySize
-                    for (h in 0 until n) {
-                        moveSample(
-                            event.getHistoricalX(idx, h), event.getHistoricalY(idx, h),
-                            event.getHistoricalEventTime(h), sensitivity
-                        )
-                    }
-                    moveSample(event.getX(idx), event.getY(idx), event.eventTime, sensitivity)
-                }
-
-                TouchMode.SCROLL -> if (event.pointerCount >= 2) {
-                    val n = event.historySize
-                    for (h in 0 until n) {
-                        val cy = (event.getHistoricalY(0, h) + event.getHistoricalY(1, h)) / 2f
-                        scrollSample(cy, event.getHistoricalEventTime(h), scrollSensitivity)
-                    }
-                    scrollSample((event.getY(0) + event.getY(1)) / 2f, event.eventTime, scrollSensitivity)
-                }
-
-                else -> {}
-            }
-
-            MotionEvent.ACTION_POINTER_UP -> {
-                if (event.pointerCount == 2) {
-                    val duration = System.currentTimeMillis() - secondFingerTapTime
-                    if (secondFingerAssist) {
-                        if (duration < 180) sendButton("left", "click")
-                        secondFingerAssist = false
-                    } else if (touchMode == TouchMode.SCROLL) {
-                        if (!scrolledEnough && duration < 180) {
-                            sendButton("right", "click")
-                            if (haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        }
-                        touchMode = TouchMode.MOVE
-                    }
-                    val remainIndex = if (event.actionIndex == 0) 1 else 0
-                    activePointerId = event.getPointerId(remainIndex)
-                    lastX = event.getX(remainIndex)
-                    lastY = event.getY(remainIndex)
-                    lastSampleTime = event.eventTime
-                } else if (event.pointerCount > 2) {
-                    // keep following the original finger if it is still down
-                    if (event.getPointerId(event.actionIndex) == activePointerId) {
-                        val remainIndex = if (event.actionIndex == 0) 1 else 0
-                        activePointerId = event.getPointerId(remainIndex)
-                        lastX = event.getX(remainIndex)
-                        lastY = event.getY(remainIndex)
-                    }
-                }
-            }
-
-            MotionEvent.ACTION_UP -> {
-                mainHandler.removeCallbacks(dragRunnable)
-                val duration = System.currentTimeMillis() - tapDownTime
-
-                // closing sample at the lift-off time
-                sink()?.sendMotion(MotionClock.fromUptime(event.eventTime), 0f, 0f, 0f)
-
-                if (!movedEnough && touchMode == TouchMode.MOVE && duration < 180) {
-                    sendButton("left", "click")
-                    if (haptics) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                }
-                releaseDrag()
-                touchMode = TouchMode.NONE
-            }
-
+            MotionEvent.ACTION_DOWN -> onDown(v, event)
+            MotionEvent.ACTION_POINTER_DOWN -> onPointerDown(event)
+            MotionEvent.ACTION_MOVE -> onMove(event, control)
+            MotionEvent.ACTION_POINTER_UP -> onPointerUp(v, event)
+            MotionEvent.ACTION_UP -> onUp(v, event)
             MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(dragRunnable)
                 releaseDrag()
-                touchMode = TouchMode.NONE
+                mode = Mode.NONE
             }
         }
     }
 
+    // ------------------------------------------------------------------ down / up
+
+    private fun onDown(v: View, event: MotionEvent) {
+        v.parent?.requestDisallowInterceptTouchEvent(true)
+        v.requestUnbufferedDispatch(event) // full touch panel rate instead of once per frame
+
+        slopPx = ViewConfiguration.get(v.context).scaledTouchSlop.toFloat()
+        haptics = settings.haptics
+        accelStrength = when (settings.acceleration) { 1 -> 0.6f; 2 -> 1.2f; 3 -> 2.0f; else -> 0f }
+        scrollSign = if (settings.naturalScroll) 1f else -1f
+
+        activePointerId = event.getPointerId(0)
+        tapDownTime = System.currentTimeMillis()
+        lastX = event.x; lastY = event.y
+        downX = event.x; downY = event.y
+        lastSampleTime = event.eventTime
+        smoothedSpeed = 0f
+        movedEnough = false
+        primaryWasMoving = false
+        assistClick = false
+        mode = Mode.MOVE
+
+        // anchor sample so the host does not interpolate across the idle gap
+        sink()?.sendMotion(MotionClock.fromUptime(event.eventTime), 0f, 0f)
+        mainHandler.postDelayed(dragRunnable, HOLD_TO_DRAG_MS)
+    }
+
+    private fun onPointerDown(event: MotionEvent) {
+        mainHandler.removeCallbacks(dragRunnable)
+        if (event.pointerCount != 2) return // extra fingers are ignored (3 fingers = layout swipe, handled outside)
+
+        twoStartTime = System.currentTimeMillis()
+        if (primaryWasMoving) {
+            // second finger tapped while the first one is moving: left click assist
+            assistClick = true
+        } else {
+            beginTwoFinger(event)
+        }
+    }
+
+    private fun beginTwoFinger(event: MotionEvent) {
+        twoStartCx = centerX(event); twoStartCy = centerY(event)
+        twoStartDist = spread(event)
+        lastCx = twoStartCx; lastCy = twoStartCy; lastDist = twoStartDist
+        zoomAccumulator = 0f
+        mode = Mode.TWO_UNDECIDED
+    }
+
+    private fun onPointerUp(v: View, event: MotionEvent) {
+        if (event.pointerCount == 2) {
+            val duration = System.currentTimeMillis() - twoStartTime
+            if (assistClick) {
+                if (duration < TAP_MAX_MS) button("left", "click")
+                assistClick = false
+            } else if (mode == Mode.TWO_UNDECIDED && duration < TAP_MAX_MS) {
+                button("right", "click")
+                if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            }
+            if (mode == Mode.TWO_UNDECIDED || mode == Mode.SCROLL || mode == Mode.PINCH) {
+                mode = Mode.MOVE
+                movedEnough = true // lifting the last finger after a two-finger gesture must not click
+            }
+            // continue with the finger that stays on the pad
+            val remain = if (event.actionIndex == 0) 1 else 0
+            activePointerId = event.getPointerId(remain)
+            lastX = event.getX(remain); lastY = event.getY(remain)
+            lastSampleTime = event.eventTime
+        } else if (event.pointerCount > 2 && event.getPointerId(event.actionIndex) == activePointerId) {
+            val remain = if (event.actionIndex == 0) 1 else 0
+            activePointerId = event.getPointerId(remain)
+            lastX = event.getX(remain); lastY = event.getY(remain)
+        }
+    }
+
+    private fun onUp(v: View, event: MotionEvent) {
+        mainHandler.removeCallbacks(dragRunnable)
+        val duration = System.currentTimeMillis() - tapDownTime
+
+        // closing sample at the lift-off time
+        sink()?.sendMotion(MotionClock.fromUptime(event.eventTime), 0f, 0f)
+
+        if (!movedEnough && mode == Mode.MOVE && duration < TAP_MAX_MS) {
+            button("left", "click")
+            if (haptics) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        releaseDrag()
+        mode = Mode.NONE
+    }
+
     private fun releaseDrag() {
         if (dragPressed) {
-            sendButton("left", "up")
+            button("left", "up")
             dragPressed = false
+        }
+    }
+
+    // ------------------------------------------------------------------ move
+
+    private fun onMove(event: MotionEvent, control: ControlElement) {
+        when (mode) {
+            Mode.MOVE, Mode.DRAG -> {
+                val idx = event.findPointerIndex(activePointerId).let { if (it < 0) 0 else it }
+                for (h in 0 until event.historySize) {
+                    moveSample(
+                        event.getHistoricalX(idx, h), event.getHistoricalY(idx, h),
+                        event.getHistoricalEventTime(h), control.sensitivity
+                    )
+                }
+                moveSample(event.getX(idx), event.getY(idx), event.eventTime, control.sensitivity)
+            }
+
+            Mode.TWO_UNDECIDED, Mode.SCROLL, Mode.PINCH -> {
+                if (event.pointerCount < 2) return
+                val scrollGain = control.scrollSensitivity * BASE_SCROLL_FACTOR
+                for (h in 0 until event.historySize) {
+                    twoFingerSample(
+                        (event.getHistoricalX(0, h) + event.getHistoricalX(1, h)) / 2f,
+                        (event.getHistoricalY(0, h) + event.getHistoricalY(1, h)) / 2f,
+                        hypot(
+                            event.getHistoricalX(0, h) - event.getHistoricalX(1, h),
+                            event.getHistoricalY(0, h) - event.getHistoricalY(1, h)
+                        ),
+                        event.getHistoricalEventTime(h), scrollGain
+                    )
+                }
+                twoFingerSample(centerX(event), centerY(event), spread(event), event.eventTime, scrollGain)
+            }
+
+            else -> {}
         }
     }
 
@@ -210,7 +240,7 @@ class MousePadHandler(
         }
 
         if (accelStrength > 0f) {
-            val speed = hypot(dx, dy) / dt                // px per ms
+            val speed = hypot(dx, dy) / dt // px per ms
             smoothedSpeed += (speed - smoothedSpeed) * 0.4f
             val t = ((smoothedSpeed - 0.25f) / 1.75f).coerceIn(0f, 1f)
             val gain = 1f + accelStrength * t * t * (3f - 2f * t) // smoothstep curve
@@ -221,17 +251,55 @@ class MousePadHandler(
         lastX = x
         lastY = y
         lastSampleTime = eventTime
-        sink()?.sendMotion(MotionClock.fromUptime(eventTime), dx, dy, 0f)
+        sink()?.sendMotion(MotionClock.fromUptime(eventTime), dx, dy)
     }
 
-    private fun scrollSample(centerY: Float, eventTime: Long, scrollSensitivity: Float) {
-        val delta = (centerY - lastScrollY) * scrollSensitivity * scrollSign
-        if (kotlin.math.abs(centerY - scrollStartY) > slopPx) scrolledEnough = true
-        lastScrollY = centerY
-        sink()?.sendMotion(MotionClock.fromUptime(eventTime), 0f, 0f, delta)
+    // ------------------------------------------------------------------ two fingers
+
+    private fun twoFingerSample(cx: Float, cy: Float, dist: Float, eventTime: Long, scrollGain: Float) {
+        if (mode == Mode.TWO_UNDECIDED) {
+            val travel = hypot(cx - twoStartCx, cy - twoStartCy)
+            val spreadChange = abs(dist - twoStartDist)
+            if (maxOf(travel, spreadChange) < slopPx) return
+            // Whatever moved more decides the gesture for the rest of the touch.
+            mode = if (spreadChange > travel * 1.2f) Mode.PINCH else Mode.SCROLL
+        }
+
+        when (mode) {
+            Mode.SCROLL -> {
+                var dx = cx - lastCx
+                var dy = cy - lastCy
+                // soft axis lock: mostly vertical (or horizontal) movement does not leak into the other axis
+                if (abs(dy) > 2f * abs(dx)) dx = 0f else if (abs(dx) > 2f * abs(dy)) dy = 0f
+                // natural: content follows the fingers (down = wheel up, right = scroll left)
+                sink()?.sendMotion(
+                    MotionClock.fromUptime(eventTime), 0f, 0f,
+                    dy * scrollGain * scrollSign,
+                    -dx * scrollGain * scrollSign
+                )
+            }
+
+            Mode.PINCH -> {
+                zoomAccumulator += (dist - lastDist) * PINCH_UNITS_PER_PX * (scrollGain / BASE_SCROLL_FACTOR)
+                if (abs(zoomAccumulator) >= ZOOM_STEP_UNITS) {
+                    val units = zoomAccumulator.toInt()
+                    zoomAccumulator -= units
+                    // spreading the fingers zooms in (wheel up); the host sends Ctrl+wheel atomically
+                    sink()?.post("mouse_zoom", "{\"Scroll\":$units}")
+                }
+            }
+
+            else -> {}
+        }
+
+        lastCx = cx; lastCy = cy; lastDist = dist
     }
 
-    private fun sendButton(button: String, state: String) {
+    private fun centerX(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2f
+    private fun centerY(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2f
+    private fun spread(e: MotionEvent) = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+
+    private fun button(button: String, state: String) {
         sink()?.post("mouse_button", "{\"Button\":\"$button\",\"State\":\"$state\"}")
     }
 }

@@ -13,7 +13,7 @@ internal object Wire {
     const val TYPE_PING: Byte = 6
     const val TYPE_PONG: Byte = 7
 
-    const val MOTION_SIZE = 28
+    const val MOTION_SIZE = 32 // 28 bytes + horizontal wheel (older hosts read the first 28)
     const val HELLO_SIZE = 8
     const val PING_SIZE = 12
 
