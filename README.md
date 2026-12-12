@@ -94,3 +94,12 @@ git clone https://github.com/your-username/AirMouse-Project.git
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 Цей проєкт поширюється під ліцензією MIT.
+
+---
+
+## What's new in 1.1 / Що нового
+
+* **New motion pipeline**: timestamped trajectory over UDP (TCP fallback) + adaptive jitter buffer and 1 ms playout on the host. See `IMPROVEMENT_PLAN.md`.
+* Host: auto-discovery on LAN, per-session UDP token, PIN rate-limit, idle timeout, "Cursor smoothing" profiles (Low latency / Balanced / Smoothest), start with Windows, tray icon with connection state, click IP/PIN to copy.
+* Client: light/dark/system theme, 10 accent colours, AMOLED black, host discovery chips, immersive + keep-screen-on, latency indicator, double-back to disconnect, haptics, pointer acceleration, natural-scroll toggle, edit mode asks only when there are unsaved changes.
+* Windows Firewall: the first start asks to allow the app - allow **private networks**; the same rule covers the UDP motion channel.
