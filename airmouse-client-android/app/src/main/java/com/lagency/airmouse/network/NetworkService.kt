@@ -1,63 +1,124 @@
 package com.lagency.airmouse.network
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import com.google.gson.Gson
 import com.lagency.airmouse.models.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 
-class NetworkService {
+class NetworkService : InputSink {
     private val client = TcpClientManager()
     private val gson = Gson()
     private var isIntentionalDisconnect = false
-    
-    private val _messages = MutableSharedFlow<String>()
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    private val motion = MotionChannel(
+        tcpPost = { action, payload -> post(action, payload) },
+        tcpPing = { client.post("{\"Type\":\"system\",\"Action\":\"ping\"}") },
+        onRtt = { _rtt.value = it },
+        onTransport = { udp -> _usingUdp.value = udp; if (!udp) _rtt.value = -1 }
+    )
+
+    // The reader lives here, not in an Activity: rotating / re-theming the control screen must not restart it.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var listenJob: Job? = null
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages = _messages.asSharedFlow()
 
-    suspend fun connect(ip: String, port: Int): Boolean {
+    private val _rtt = MutableStateFlow(-1)
+    /** Round-trip time of the UDP channel in ms, -1 while unknown / TCP fallback. */
+    val rtt: StateFlow<Int> = _rtt
+
+    private val _usingUdp = MutableStateFlow(false)
+    val usingUdp: StateFlow<Boolean> = _usingUdp
+
+    var hostName: String? = null
+        private set
+
+    suspend fun connect(context: Context, ip: String, port: Int): Boolean {
         isIntentionalDisconnect = false
-        return client.connect(ip, port)
+        val ok = client.connect(ip, port)
+        if (ok) acquireWifiLock(context)
+        return ok
     }
 
     suspend fun authenticate(pin: String, deviceName: String): AuthResponse? {
-        val packet = AuthPacket(Pin = pin, DeviceName = deviceName)
-        if (client.send(packet)) {
-            val response = client.read() ?: return null
-            return try {
-                gson.fromJson(response, AuthResponse::class.java)
-            } catch (e: Exception) {
-                null
+        val line = gson.toJson(AuthPacket(Pin = pin, DeviceName = deviceName))
+        client.post(line)
+        val response = client.read() ?: return null
+        val parsed = try {
+            gson.fromJson(response, AuthResponse::class.java)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+
+        if (parsed.Success) {
+            hostName = parsed.HostName
+            val address = client.remoteAddress
+            if (address != null) {
+                motion.start(address, parsed.UdpPort, parsed.Token.toInt())
             }
+            ensureListening()
         }
-        return null
+        return parsed
     }
 
+    // ---- InputSink ----------------------------------------------------------------------
+
+    override fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float) {
+        motion.addSample(timeMs, dx, dy, scroll)
+    }
+
+    override fun post(action: String, payload: String) {
+        client.post(gson.toJson(InputPacket(Action = action, Payload = payload)))
+    }
+
+    // -------------------------------------------------------------------------------------
+
+    /** Kept for callers that already run inside a coroutine. */
     suspend fun sendInput(action: String, payloadJson: String): Boolean {
-        val packet = InputPacket(Action = action, Payload = payloadJson)
-        return client.send(packet)
+        post(action, payloadJson)
+        return client.isConnected()
     }
 
     suspend fun sendSystemAction(action: String, message: String? = null): Boolean {
         if (action == "disconnect") isIntentionalDisconnect = true
-        val packet = SystemPacket(Action = action, Message = message)
-        return client.send(packet)
+        client.post(gson.toJson(SystemPacket(Action = action, Message = message)))
+        return client.isConnected()
     }
 
     suspend fun disconnect() {
         isIntentionalDisconnect = true
+        motion.stop()
+        _rtt.value = -1
+        _usingUdp.value = false
+        releaseWifiLock()
         client.disconnect()
     }
 
     fun isConnected(): Boolean = client.isConnected()
 
-    suspend fun startListening() = withContext(Dispatchers.IO) {
+    private fun ensureListening() {
+        if (listenJob?.isActive == true) return
+        listenJob = scope.launch { listenLoop() }
+    }
+
+    private suspend fun listenLoop() {
         try {
             while (client.isConnected()) {
                 val line = client.read()
                 if (line != null) {
                     _messages.emit(line)
-                    // If the message itself was a disconnect signal from server, we might want to mark it
                     try {
                         val map = gson.fromJson(line, Map::class.java)
                         if (map["Type"] == "system" && map["Action"] == "disconnect") {
@@ -65,20 +126,41 @@ class NetworkService {
                         }
                     } catch (e: Exception) {}
                 } else {
-                    // Stream closed
-                    if (!isIntentionalDisconnect) {
-                        _messages.emit(gson.toJson(mapOf("Type" to "system", "Action" to "disconnect", "Message" to "Connection lost")))
-                    }
+                    if (!isIntentionalDisconnect) emitLost()
                     break
                 }
             }
         } catch (e: Exception) {
-            if (!isIntentionalDisconnect) {
-                _messages.emit(gson.toJson(mapOf("Type" to "system", "Action" to "disconnect", "Message" to "Connection lost")))
-            }
-            if (e !is java.io.IOException || !isIntentionalDisconnect) {
-                e.printStackTrace()
-            }
+            if (!isIntentionalDisconnect) emitLost()
+        } finally {
+            motion.stop()
+            releaseWifiLock()
         }
+    }
+
+    private suspend fun emitLost() {
+        _messages.emit(gson.toJson(mapOf("Type" to "system", "Action" to "disconnect", "Message" to "Connection lost")))
+    }
+
+    // Wi-Fi power saving adds 10-100 ms of random latency; a low-latency lock turns it off while connected.
+    @Suppress("DEPRECATION")
+    private fun acquireWifiLock(context: Context) {
+        try {
+            releaseWifiLock()
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val mode = if (android.os.Build.VERSION.SDK_INT >= 29)
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifiLock = wifi.createWifiLock(mode, "airmouse:motion").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try { wifiLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
+        wifiLock = null
     }
 }

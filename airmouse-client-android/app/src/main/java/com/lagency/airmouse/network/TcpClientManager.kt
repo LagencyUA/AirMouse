@@ -1,27 +1,49 @@
 package com.lagency.airmouse.network
 
-import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.InputStreamReader
-import java.io.PrintWriter
+import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.LinkedBlockingQueue
 
+/**
+ * TCP control channel.
+ *
+ * All writes go through ONE thread and one queue, so packets leave in exactly the order they were posted.
+ * (The old code launched a coroutine per packet, which let a button-up overtake its button-down.)
+ * TCP_NODELAY is on, queued packets are coalesced into a single write.
+ */
 class TcpClientManager {
     private var socket: Socket? = null
-    private var out: PrintWriter? = null
     private var input: BufferedReader? = null
-    private val gson = Gson()
+    private var out: OutputStream? = null
+    private var writer: Thread? = null
+    private val queue = LinkedBlockingQueue<ByteArray>()
+    private val poison = ByteArray(0)
+    @Volatile private var closed = true
+
+    var remoteAddress: java.net.InetAddress? = null
+        private set
 
     suspend fun connect(ip: String, port: Int = 5000): Boolean = withContext(Dispatchers.IO) {
         try {
-            socket = Socket()
-            socket?.connect(InetSocketAddress(ip, port), 5000)
-            val s = socket ?: return@withContext false
-            out = PrintWriter(s.getOutputStream(), true)
-            input = BufferedReader(InputStreamReader(s.getInputStream()))
+            disconnectBlocking()
+            val s = Socket()
+            s.tcpNoDelay = true
+            s.keepAlive = true
+            try { s.trafficClass = 0x10 } catch (_: Exception) {}
+            s.connect(InetSocketAddress(ip, port), 4000)
+            socket = s
+            remoteAddress = s.inetAddress
+            out = s.getOutputStream()
+            input = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
+            closed = false
+            queue.clear()
+            writer = Thread({ writeLoop() }, "airmouse-tcp-tx").apply { isDaemon = true; start() }
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -29,14 +51,31 @@ class TcpClientManager {
         }
     }
 
-    suspend fun send(packet: Any): Boolean = withContext(Dispatchers.IO) {
+    /** Queue one JSON line. Never blocks. */
+    fun post(line: String) {
+        if (closed) return
+        queue.offer((line + "\n").toByteArray(Charsets.UTF_8))
+    }
+
+    private fun writeLoop() {
+        val buffer = ByteArrayOutputStream(512)
         try {
-            val json = gson.toJson(packet)
-            out?.println(json)
-            true
+            while (!closed) {
+                val first = queue.take()
+                if (first === poison) break
+                buffer.reset()
+                buffer.write(first)
+                while (true) {
+                    val more = queue.poll() ?: break
+                    if (more === poison) return
+                    buffer.write(more)
+                }
+                val o = out ?: break
+                o.write(buffer.toByteArray())
+                o.flush()
+            }
         } catch (e: Exception) {
-            e.printStackTrace()
-            false
+            if (!closed) e.printStackTrace()
         }
     }
 
@@ -44,28 +83,24 @@ class TcpClientManager {
         try {
             input?.readLine()
         } catch (e: Exception) {
-            e.printStackTrace()
             null
         }
     }
 
-    suspend fun disconnect() = withContext(Dispatchers.IO) {
-        try {
-            withContext(Dispatchers.IO) {
-                out?.close()
-                input?.close()
-                socket?.close()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            socket = null
-            out = null
-            input = null
-        }
+    suspend fun disconnect() = withContext(Dispatchers.IO) { disconnectBlocking() }
+
+    private fun disconnectBlocking() {
+        closed = true
+        queue.offer(poison)
+        try { socket?.close() } catch (_: Exception) {}
+        socket = null
+        out = null
+        input = null
+        writer = null
     }
 
     fun isConnected(): Boolean {
-        return socket?.isConnected == true && !socket!!.isClosed
+        val s = socket
+        return !closed && s != null && s.isConnected && !s.isClosed
     }
 }
