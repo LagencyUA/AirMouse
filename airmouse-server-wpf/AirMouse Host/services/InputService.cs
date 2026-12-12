@@ -1,254 +1,104 @@
-﻿using AirMouse_Host.input;
+using AirMouse_Host.input;
 using AirMouse_Host.models;
-using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Text.Json;
 
 namespace AirMouse_Host.services
 {
-    internal class InputService
+    internal sealed class InputService : IDisposable
     {
-        private readonly MouseHandler mouse = new();
+        private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
         private readonly KeyMapper keyboard = new();
 
-        public void Process(InputPacket packet)
+        public MouseHandler Mouse { get; }
+
+        public InputService(SmoothingProfile profile)
         {
-            switch (packet.Action)
-            {
-                case "mouse_move":
-                    HandleMouseMove(packet.Payload);
-                    break;
-
-                case "mouse_button":
-                    HandleMouseButton(packet.Payload);
-                    break;
-
-                case "mouse_scroll":
-                    HandleScroll(packet.Payload);
-                    break;
-
-                case "key_press":
-                    HandleKey(packet.Payload);
-                    break;
-
-                case "keyboard_text":
-                    HandleKeyboardText(packet.Payload);
-                    break;
-
-                case "key_combo":
-                    HandleCombo(packet.Payload);
-                    break;
-            }
+            Mouse = new MouseHandler(profile);
         }
 
-        private void HandleMouseMove(string payload)
+        /// <summary>
+        /// Payload is a JSON document stored as a string inside the packet (kept for compatibility
+        /// with saved layouts). It is parsed exactly once, no exception-driven fallbacks.
+        /// </summary>
+        public void Process(string? action, string? payload)
         {
+            if (string.IsNullOrEmpty(action) || payload == null) return;
+
             try
             {
-                using var doc = JsonDocument.Parse(payload);
-                var root = doc.RootElement;
-
-                int dx = GetIntFromJson(root, "DX");
-                int dy = GetIntFromJson(root, "DY");
-
-                mouse.Move(dx, dy);
-            }
-            catch
-            {
-                // Fallback to previous behavior on parse error
-                var data = JsonSerializer.Deserialize<MousePayload>(payload) ?? new MousePayload();
-                mouse.Move(data.DX.GetValueOrDefault(), data.DY.GetValueOrDefault());
-            }
-        }
-
-        private void HandleMouseButton(string payload)
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(payload);
-                var root = doc.RootElement;
-
-                string button = GetStringFromJson(root, "Button");
-                string state = GetStringFromJson(root, "State");
-
-                mouse.Click(button, state);
-            }
-            catch
-            {
-                var data = JsonSerializer.Deserialize<MousePayload>(payload) ?? new MousePayload();
-                mouse.Click(data.Button ?? string.Empty, data.State ?? string.Empty);
-            }
-        }
-
-        private void HandleScroll(string payload)
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(payload);
-                var root = doc.RootElement;
-
-                int scroll = GetIntFromJson(root, "Scroll");
-
-                mouse.Scroll(scroll);
-            }
-            catch
-            {
-                var data = JsonSerializer.Deserialize<MousePayload>(payload) ?? new MousePayload();
-                mouse.Scroll(data.Scroll.GetValueOrDefault());
-            }
-        }
-
-        private static bool TryGetPropertyIgnoreCase(JsonElement root, string name, out JsonElement prop)
-        {
-            foreach (var p in root.EnumerateObject())
-            {
-                if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                switch (action)
                 {
-                    prop = p.Value;
-                    return true;
-                }
-            }
-
-            prop = default;
-            return false;
-        }
-
-        private static int GetIntFromJson(JsonElement root, string name)
-        {
-            if (TryGetPropertyIgnoreCase(root, name, out var prop))
-            {
-                try
-                {
-                    if (prop.ValueKind == JsonValueKind.Number)
+                    case "mouse_move":
                     {
-                        if (prop.TryGetInt32(out int i))
-                            return i;
-
-                        if (prop.TryGetDouble(out double d))
-                            return (int)Math.Round(d);
+                        var d = JsonSerializer.Deserialize<MousePayload>(payload, JsonOptions);
+                        if (d != null) Mouse.Move(d.DX.GetValueOrDefault(), d.DY.GetValueOrDefault());
+                        break;
                     }
-
-                    if (prop.ValueKind == JsonValueKind.String)
+                    case "mouse_button":
                     {
-                        var s = prop.GetString();
-                        if (int.TryParse(s, out int si))
-                            return si;
-
-                        if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sd))
-                            return (int)Math.Round(sd);
+                        var d = JsonSerializer.Deserialize<MousePayload>(payload, JsonOptions);
+                        if (d != null) Mouse.Click(d.Button, d.State);
+                        break;
                     }
-                }
-                catch
-                {
-                    // fall through to default
+                    case "mouse_scroll":
+                    {
+                        var d = JsonSerializer.Deserialize<MousePayload>(payload, JsonOptions);
+                        if (d != null) Mouse.Scroll(d.Scroll.GetValueOrDefault());
+                        break;
+                    }
+                    case "key_press":
+                        HandleKey(payload);
+                        break;
+                    case "key_combo":
+                    {
+                        var d = JsonSerializer.Deserialize<KeyPayload>(payload, JsonOptions);
+                        keyboard.Combo(d?.Keys);
+                        break;
+                    }
+                    case "keyboard_text":
+                        HandleKeyboardText(payload);
+                        break;
                 }
             }
-
-            return 0;
-        }
-
-        private static string GetStringFromJson(JsonElement root, string name)
-        {
-            if (TryGetPropertyIgnoreCase(root, name, out var prop))
+            catch (JsonException ex)
             {
-                try
-                {
-                    if (prop.ValueKind == JsonValueKind.String)
-                        return prop.GetString() ?? string.Empty;
-
-                    // Try numeric -> string
-                    if (prop.ValueKind == JsonValueKind.Number)
-                        return prop.GetRawText();
-                }
-                catch
-                {
-                    // ignore
-                }
+                System.Diagnostics.Debug.WriteLine($"Bad payload for {action}: {ex.Message}");
             }
-
-            return string.Empty;
         }
 
         private void HandleKey(string payload)
         {
-            try
+            var data = JsonSerializer.Deserialize<KeyPayload>(payload, JsonOptions);
+            if (data == null || string.IsNullOrEmpty(data.Key)) return;
+
+            switch ((data.State ?? "press").ToLowerInvariant())
             {
-                using var doc = JsonDocument.Parse(payload);
-                var root = doc.RootElement;
-
-                string key = GetStringFromJson(root, "Key");
-                string state = GetStringFromJson(root, "State");
-
-                if (!string.IsNullOrEmpty(state))
-                {
-                    // Only handle state if a single key is provided
-                    if (!string.IsNullOrEmpty(key))
-                    {
-                        switch (state.ToLowerInvariant())
-                        {
-                            case "down":
-                                keyboard.PressDown(key);
-                                break;
-                            case "up":
-                                keyboard.Release(key);
-                                break;
-                            case "press":
-                                keyboard.Press(key);
-                                break;
-                            default:
-                                keyboard.Press(key);
-                                break;
-                        }
-                        return;
-                    }
-                }
+                case "down": keyboard.PressDown(data.Key); break;
+                case "up": keyboard.Release(data.Key); break;
+                default: keyboard.Press(data.Key); break;
             }
-            catch
-            {
-                // fallback to simple behavior below
-            }
-
-            var data = JsonSerializer.Deserialize<KeyPayload>(payload);
-            keyboard.Press(data.Key);
-        }
-
-        private void HandleCombo(string payload)
-        {
-            var data = JsonSerializer.Deserialize<KeyPayload>(payload);
-            keyboard.Combo(data.Keys);
         }
 
         private void HandleKeyboardText(string payload)
         {
-            // Prefer direct deserialization into a dictionary to preserve whitespace exactly
-            try
+            using var doc = JsonDocument.Parse(payload);
+            foreach (var p in doc.RootElement.EnumerateObject())
             {
-                var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                var obj = JsonSerializer.Deserialize<Dictionary<string, string>>(payload, opts);
-                if (obj != null && obj.TryGetValue("Text", out var text))
+                if (string.Equals(p.Name, "Text", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
                 {
-                    keyboard.TypeText(text);
+                    keyboard.TypeText(p.Value.GetString()); // whitespace preserved exactly
                     return;
                 }
             }
-            catch
-            {
-                // fall through to fallback
-            }
-
-            // Fallback: try parsing generically and extract Text preserving whitespace
-            try
-            {
-                using var doc = JsonDocument.Parse(payload);
-                if (doc.RootElement.TryGetProperty("Text", out var prop) && prop.ValueKind == JsonValueKind.String)
-                {
-                    var text = prop.GetString() ?? string.Empty;
-                    keyboard.TypeText(text);
-                    return;
-                }
-            }
-            catch { }
         }
+
+        public void ReleaseAll()
+        {
+            Mouse.ReleaseAll();
+            keyboard.ReleaseAll();
+        }
+
+        public void Dispose() => Mouse.Dispose();
     }
 }

@@ -1,10 +1,11 @@
-﻿using AirMouse_Host.models;
+using AirMouse_Host.input;
+using AirMouse_Host.models;
+using AirMouse_Host.net;
 using AirMouse_Host.services;
-using System;
-using System.Collections.Generic;
-using System.IO;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -12,28 +13,49 @@ namespace AirMouse_Host
 {
     public class TcpServer
     {
-        private TcpListener server;
+        private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+        private const int AuthTimeoutMs = 5000;
+        private const long IdleTimeoutMs = 15000; // client pings every few seconds on TCP and UDP
+
+        private TcpListener? server;
         private readonly AuthManager auth;
         private readonly object sessionLock = new();
-        public Session CurrentSession { get; private set; }
-        public event Action<string> OnStatusChanged;
-
-        private readonly InputService inputService = new();
+        private volatile Session? currentSession;
         private readonly AppSettings Settings;
+        private readonly InputService inputService;
+        private readonly UdpServer udp;
+        private System.Threading.Timer? watchdog;
+        private volatile bool isStopping;
 
-        private bool isStopping = false;
+        // Very small brute-force guard for the PIN: 5 failures -> 30 s lockout per address.
+        private readonly ConcurrentDictionary<IPAddress, (int failures, long lockedUntil)> failed = new();
+
+        public Session? CurrentSession => currentSession;
+        public event Action<string>? OnStatusChanged;
+
+        internal MouseHandler Mouse => inputService.Mouse;
 
         public TcpServer(AppSettings settings, AuthManager authManager)
         {
             auth = authManager;
             Settings = settings;
+            inputService = new InputService(SmoothingProfile.FromKey(settings.SmoothingProfile));
+            udp = new UdpServer(inputService.Mouse, () => currentSession);
         }
+
+        public void SetSmoothing(SmoothingProfile profile) => inputService.Mouse.SetProfile(profile);
 
         public async Task StartAsync()
         {
             isStopping = false;
             server = new TcpListener(IPAddress.Any, Settings.Port);
             server.Start();
+
+            // Same port number, UDP. If it cannot be opened the app silently falls back to TCP-only motion.
+            udp.Start(Settings.Port);
+            watchdog = new System.Threading.Timer(_ => CheckIdle(), null, 3000, 3000);
+
             OnStatusChanged?.Invoke("Waiting for device to connect");
 
             try
@@ -41,188 +63,229 @@ namespace AirMouse_Host
                 while (!isStopping)
                 {
                     TcpClient client = await server.AcceptTcpClientAsync();
-
                     _ = Task.Run(() => HandleClient(client));
                 }
             }
-            catch (Exception) {
+            catch (Exception)
+            {
                 if (isStopping)
                     return;
-                else throw;
+                throw;
             }
         }
 
         private void HandleClient(TcpClient client)
         {
-            var stream = client.GetStream();
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-
-            string json = reader.ReadLine();
-
-            if (string.IsNullOrEmpty(json))
-                return;
-
-            using JsonDocument doc = JsonDocument.Parse(json);
-            string type = doc.RootElement.GetProperty("Type").GetString();
-
-            if (type == "auth")
+            Session? session = null;
+            try
             {
-                HandleAuth(client, json);
+                client.NoDelay = true; // Nagle + delayed ACK = 40 ms stalls
+                ConfigureKeepAlive(client.Client);
+                client.ReceiveTimeout = AuthTimeoutMs; // unauthenticated peers get 5 s, not forever
 
-                // If this client did not become the active session, close and exit.
-                if (CurrentSession == null || CurrentSession.Client != client)
-                {
-                    try { client.Close(); } catch { }
-                    System.Diagnostics.Debug.WriteLine("Client not accepted (another session active) - closing");
+                var stream = client.GetStream();
+                var reader = new StreamReader(stream, new UTF8Encoding(false), false, 4096);
+
+                string? line = reader.ReadLine();
+                if (string.IsNullOrEmpty(line) || ReadType(line) != "auth")
+                    return; // the old code let unauthenticated sockets drive input while another session was active
+
+                session = HandleAuth(client, stream, line);
+                if (session == null)
                     return;
-                }
-            }
 
+                client.ReceiveTimeout = 0;
 
-            while (CurrentSession != null)
-            {
-                if (client == null || !client.Connected)
-                    break;
-
-                try
+                while (!isStopping && ReferenceEquals(currentSession, session))
                 {
-                    json = reader.ReadLine();
-
-                    if (json == null)
+                    line = reader.ReadLine();
+                    if (line == null)
                         break;
 
-                    Execute(json);
-                }
-                catch (Exception ex) when (ex is ObjectDisposedException || ex is IOException)
-                {
-                    // Socket was closed, exit loop to clean up session
-                    break;
+                    session.Touch();
+                    Execute(session, line);
                 }
             }
-
-            // Only disconnect global session if this client is the active session
-            if (CurrentSession != null && CurrentSession.Client == client)
+            catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is SocketException)
             {
-                Disconnect();
+                // peer went away
             }
-            else
+            catch (Exception ex)
             {
-                try { client.Close(); } catch { }
+                System.Diagnostics.Debug.WriteLine($"Client error: {ex}");
+            }
+            finally
+            {
+                if (session != null && ReferenceEquals(currentSession, session))
+                    Disconnect();
+                else
+                    try { client.Close(); } catch { }
             }
         }
 
-        private void HandleAuth(TcpClient client, string json)
+        private static string? ReadType(string json)
         {
-            var packet = JsonSerializer.Deserialize<AuthPacket>(json);
-            var stream = client.GetStream();
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                return doc.RootElement.TryGetProperty("Type", out var t) ? t.GetString() : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
 
-            // If there is already an active session, refuse additional connections
+        private Session? HandleAuth(TcpClient client, NetworkStream stream, string json)
+        {
+            AuthPacket? packet;
+            try { packet = JsonSerializer.Deserialize<AuthPacket>(json, JsonOptions); }
+            catch (JsonException) { return null; }
+            if (packet == null) return null;
+
+            var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            Session? session = null;
+            AuthResponse response;
+
             lock (sessionLock)
             {
-                if (CurrentSession != null)
+                if (remoteIp != null && IsLockedOut(remoteIp))
                 {
-                    var busyResponse = new AuthResponse
+                    response = new AuthResponse { Success = false, Message = "too many attempts, try again in 30 s" };
+                }
+                else if (currentSession != null)
+                {
+                    response = new AuthResponse { Success = false, Message = "another device is already connected" };
+                }
+                else if (!auth.Validate(packet.Pin))
+                {
+                    if (remoteIp != null) RegisterFailure(remoteIp);
+                    response = new AuthResponse { Success = false, Message = "invalid pin" };
+                }
+                else
+                {
+                    if (remoteIp != null) failed.TryRemove(remoteIp, out _);
+
+                    session = new Session
                     {
-                        Success = false,
-                        Message = "another device is already connected"
+                        Client = client,
+                        DeviceName = packet.DeviceName ?? "Device",
+                        ConnectedAt = DateTime.Now,
+                        RemoteIp = remoteIp,
+                        Token = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue)
                     };
 
-                    string busyJson = JsonSerializer.Serialize(busyResponse) + "\n";
-                    byte[] busyBytes = Encoding.UTF8.GetBytes(busyJson);
-                    try { stream.Write(busyBytes, 0, busyBytes.Length); } catch { }
-                    try { client.Close(); } catch { }
-                    return;
+                    response = new AuthResponse
+                    {
+                        Success = true,
+                        Message = "connected",
+                        Token = session.Token,
+                        UdpPort = udp.IsRunning ? udp.Port : 0,
+                        HostName = Environment.MachineName
+                    };
+
+                    currentSession = session;
                 }
-
-                bool valid = auth.Validate(packet.Pin);
-                var response = new AuthResponse
-                {
-                    Success = valid,
-                    Message = valid ? "connected" : "invalid pin"
-                };
-
-                string responseJson = JsonSerializer.Serialize(response) + "\n"; // For line by line
-                byte[] bytes = Encoding.UTF8.GetBytes(responseJson);
-                try { stream.Write(bytes, 0, bytes.Length); } catch { }
-
-                if (!valid)
-                {
-                    try { client.Close(); } catch { }
-                    return;
-                }
-
-                CurrentSession = new Session
-                {
-                    Client = client,
-                    DeviceName = packet.DeviceName,
-                    ConnectedAt = DateTime.Now
-                };
             }
 
-            OnStatusChanged?.Invoke(packet.DeviceName);
-            System.Diagnostics.Debug.WriteLine("Session started!");
+            WriteLine(stream, JsonSerializer.Serialize(response));
+
+            if (session == null)
+                return null;
+
+            inputService.Mouse.ResetMotion();
+            OnStatusChanged?.Invoke(session.DeviceName);
+            System.Diagnostics.Debug.WriteLine("Session started");
+            return session;
         }
 
-        private void HandleSystem(TcpClient client, string json)
+        private bool IsLockedOut(IPAddress ip)
         {
-            var packet = JsonSerializer.Deserialize<SystemPacket>(json);
+            return failed.TryGetValue(ip, out var f) && f.lockedUntil > Environment.TickCount64;
+        }
 
-            if (packet?.Action == "disconnect")
+        private void RegisterFailure(IPAddress ip)
+        {
+            failed.AddOrUpdate(ip,
+                _ => (1, 0),
+                (_, old) =>
+                {
+                    int n = old.failures + 1;
+                    return n >= 5 ? (0, Environment.TickCount64 + 30000) : (n, 0);
+                });
+        }
+
+        private void Execute(Session session, string json)
+        {
+            try
             {
-                System.Diagnostics.Debug.WriteLine("Client disconnected");
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                string? type = root.TryGetProperty("Type", out var t) ? t.GetString() : null;
 
+                switch (type)
+                {
+                    case "input":
+                        string? action = root.TryGetProperty("Action", out var a) ? a.GetString() : null;
+                        string? payload = root.TryGetProperty("Payload", out var p) ? p.GetString() : null;
+                        inputService.Process(action, payload);
+                        break;
+
+                    case "system":
+                        string? sysAction = root.TryGetProperty("Action", out var sa) ? sa.GetString() : null;
+                        if (sysAction == "disconnect")
+                        {
+                            System.Diagnostics.Debug.WriteLine("Client disconnected");
+                            Disconnect();
+                        }
+                        // "ping": nothing to do, Touch() above already refreshed the idle timer
+                        break;
+                }
+            }
+            catch (JsonException ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Bad packet: {ex.Message}");
+            }
+        }
+
+        private void CheckIdle()
+        {
+            var s = currentSession;
+            if (s != null && Environment.TickCount64 - s.LastActivity > IdleTimeoutMs)
+            {
+                System.Diagnostics.Debug.WriteLine("Session timed out");
                 Disconnect();
-            }
-        }
-
-        private void Execute(string json)
-        {
-            System.Diagnostics.Debug.WriteLine($"RAW: {json}"); //debug
-
-            var packet = JsonSerializer.Deserialize<InputPacket>(json);
-
-            switch (packet?.Type)
-            {
-                case "input":
-                    inputService.Process(packet);
-                    break;
-                case "system":
-                    HandleSystem(CurrentSession.Client, json);
-                    return;
             }
         }
 
         private void Disconnect()
         {
-            try
+            Session? s;
+            lock (sessionLock)
             {
-                CurrentSession?.Client?.Close();
+                s = currentSession;
+                currentSession = null;
             }
-            catch { }
 
-            CurrentSession = null;
+            if (s == null)
+                return;
+
+            try { s.Client.Close(); } catch { }
+            inputService.ReleaseAll(); // never leave a drag or a modifier stuck
+            inputService.Mouse.ResetMotion();
             OnStatusChanged?.Invoke("Waiting for device to connect");
         }
 
         public void DisconnectFromHost(string message = "Server closed connection")
         {
-            if (CurrentSession == null)
+            var s = currentSession;
+            if (s == null)
                 return;
 
             try
             {
-                var packet = new SystemPacket
-                {
-                    Type = "system",
-                    Action = "disconnect",
-                    Message = message
-                };
-
-                string json = JsonSerializer.Serialize(packet) + "\n";
-                byte[] bytes = Encoding.UTF8.GetBytes(json);
-                var stream = CurrentSession.Client.GetStream();
-
-                stream.Write(bytes, 0, bytes.Length);
+                var packet = new SystemPacket { Type = "system", Action = "disconnect", Message = message };
+                WriteLine(s.Client.GetStream(), JsonSerializer.Serialize(packet));
             }
             catch { }
 
@@ -233,9 +296,26 @@ namespace AirMouse_Host
         {
             isStopping = true;
             DisconnectFromHost("Server is shutting down");
+            try { server?.Stop(); } catch { }
+            watchdog?.Dispose();
+            udp.Dispose();
+            inputService.Dispose();
+        }
+
+        private static void WriteLine(NetworkStream stream, string json)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(json + "\n");
+            try { stream.Write(bytes, 0, bytes.Length); } catch { }
+        }
+
+        private static void ConfigureKeepAlive(Socket socket)
+        {
             try
             {
-                server?.Stop();
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 10);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 3);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
             }
             catch { }
         }
