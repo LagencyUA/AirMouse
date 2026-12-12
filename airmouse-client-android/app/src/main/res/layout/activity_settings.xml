@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settingsRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="?attr/colorSurface"
+    android:orientation="vertical">
 
     <LinearLayout
         android:id="@+id/settingsHeader"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimaryContainer"
-        android:elevation="4dp"
+        android:background="?attr/colorSurfaceContainer"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="4dp"
-        app:layout_constraintTop_toTopOf="parent">
+        android:padding="4dp">
 
         <ImageButton
             android:id="@+id/btnBack"
@@ -28,43 +29,199 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="Settings"
-            android:textAppearance="@style/TextAppearance.Material3.TitleLarge" />
-
+            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="0dp"
+    <ScrollView
+        android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:orientation="vertical"
-        android:padding="16dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/settingsHeader">
+        android:layout_weight="1">
 
-        <Button
-            android:id="@+id/btnExportLayouts"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Export Layouts"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_marginBottom="8dp" />
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <Button
-            android:id="@+id/btnImportLayouts"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Import Layouts"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_marginBottom="16dp" />
+            <!-- ============ Appearance ============ -->
+            <TextView
+                style="@style/TextAppearance.Material3.LabelLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="APPEARANCE"
+                android:textColor="?attr/colorPrimary" />
 
-        <Button
-            android:id="@+id/btnRestoreDefaults"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Restore Default Layouts"
-            style="@style/Widget.Material3.Button.TonalButton" />
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/toggleTheme"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                app:checkedButton="@+id/btnThemeSystem"
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
-    </LinearLayout>
+                <Button
+                    android:id="@+id/btnThemeSystem"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="System" />
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+                <Button
+                    android:id="@+id/btnThemeLight"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Light" />
+
+                <Button
+                    android:id="@+id/btnThemeDark"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Dark" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="Accent colour"
+                android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+                android:textColor="?attr/colorOnSurface" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/accentContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingVertical="4dp" />
+            </HorizontalScrollView>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchAmoled"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Pure black in dark mode (AMOLED)" />
+
+            <!-- ============ Touchpad ============ -->
+            <TextView
+                style="@style/TextAppearance.Material3.LabelLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="TOUCHPAD"
+                android:textColor="?attr/colorPrimary" />
+
+            <TextView
+                android:id="@+id/txtAccel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Pointer acceleration: off"
+                android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+                android:textColor="?attr/colorOnSurface" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/sliderAccel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:stepSize="1"
+                android:valueFrom="0"
+                android:valueTo="3" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchNaturalScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Natural scrolling (content follows fingers)" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchHaptics"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Haptic feedback" />
+
+            <!-- ============ Screen ============ -->
+            <TextView
+                style="@style/TextAppearance.Material3.LabelLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="CONTROL SCREEN"
+                android:textColor="?attr/colorPrimary" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchKeepOn"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Keep screen on while connected" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchImmersive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Full screen (hide system bars)" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchLatency"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Show connection / latency indicator" />
+
+            <!-- ============ Layouts ============ -->
+            <TextView
+                style="@style/TextAppearance.Material3.LabelLarge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:text="LAYOUTS"
+                android:textColor="?attr/colorPrimary" />
+
+            <Button
+                android:id="@+id/btnExportLayouts"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Export Layouts" />
+
+            <Button
+                android:id="@+id/btnImportLayouts"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Import Layouts" />
+
+            <Button
+                android:id="@+id/btnRestoreDefaults"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Restore Default Layouts" />
+
+            <TextView
+                android:id="@+id/txtVersion"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:gravity="center_horizontal"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

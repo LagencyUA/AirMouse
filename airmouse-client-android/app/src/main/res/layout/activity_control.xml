@@ -10,11 +10,11 @@
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorPrimaryContainer"
-        android:elevation="4dp"
+        android:background="?attr/colorSurfaceContainer"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="4dp"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="2dp"
         app:layout_constraintTop_toTopOf="parent">
 
         <ImageButton
@@ -109,6 +109,15 @@
 
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/txtLatency"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="6dp"
+            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/btnEditLayout"
             android:layout_width="48dp"
@@ -140,7 +149,7 @@
         android:id="@+id/layoutWorkingArea"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:background="?android:attr/windowBackground"
+        android:background="?attr/colorSurface"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -151,7 +160,7 @@
         android:id="@+id/buttonEditPanel"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:background="?attr/colorSurfaceVariant"
+        android:background="?attr/colorSurfaceContainerHigh"
         android:elevation="16dp"
         android:orientation="vertical"
         android:visibility="gone"

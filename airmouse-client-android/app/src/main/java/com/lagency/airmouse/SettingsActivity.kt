@@ -1,16 +1,23 @@
 package com.lagency.airmouse
 
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.View
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.lagency.airmouse.data.LayoutManager
+import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.databinding.ActivitySettingsBinding
+import com.lagency.airmouse.ui.Accent
+import com.lagency.airmouse.ui.ThemeManager
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var layoutManager: LayoutManager
+    private lateinit var settings: SettingsManager
 
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let {
@@ -44,32 +51,139 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ThemeManager.apply(this)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        ThemeManager.edgeToEdge(this, binding.root)
 
         layoutManager = LayoutManager.getInstance(this)
+        settings = SettingsManager(this)
 
-        binding.btnBack.setOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
+        binding.btnBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+
+        setupAppearance()
+        setupBehaviour()
+        setupLayouts()
+
+        val version = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) { "" }
+        binding.txtVersion.text = "AirMouse $version"
+    }
+
+    // ---------------------------------------------------------------- appearance
+
+    private fun setupAppearance() {
+        val checked = when (settings.themeMode) {
+            1 -> R.id.btnThemeLight
+            2 -> R.id.btnThemeDark
+            else -> R.id.btnThemeSystem
+        }
+        binding.toggleTheme.check(checked)
+        binding.toggleTheme.addOnButtonCheckedListener { _, id, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val mode = when (id) {
+                R.id.btnThemeLight -> 1
+                R.id.btnThemeDark -> 2
+                else -> 0
+            }
+            if (mode != settings.themeMode) {
+                settings.themeMode = mode
+                ThemeManager.notifyChanged(this)
+                ThemeManager.applyNightMode(this) // recreates the visible activity by itself
+            }
         }
 
-        binding.btnExportLayouts.setOnClickListener {
-            exportLauncher.launch("airmouse_layouts.json")
-        }
+        buildAccentSwatches()
 
+        binding.switchAmoled.isChecked = settings.amoled
+        binding.switchAmoled.setOnCheckedChangeListener { _, on ->
+            settings.amoled = on
+            ThemeManager.notifyChanged(this)
+            recreate()
+        }
+    }
+
+    private fun buildAccentSwatches() {
+        val container = binding.accentContainer
+        container.removeAllViews()
+        val d = resources.displayMetrics.density
+        val size = (44 * d).toInt()
+        val current = Accent.fromKey(settings.accent)
+        val ringColor = ThemeManager.color(this, com.google.android.material.R.attr.colorOnSurface)
+
+        Accent.values().forEach { accent ->
+            val selected = accent == current
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(accent.seed)
+                    if (selected) setStroke((3 * d).toInt(), ringColor)
+                }
+            }
+            val holder = FrameLayout(this).apply {
+                layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply {
+                    setMargins((4 * d).toInt(), 0, (4 * d).toInt(), 0)
+                }
+                setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
+                contentDescription = accent.title
+                addView(dot, FrameLayout.LayoutParams(-1, -1))
+                setOnClickListener {
+                    if (accent != Accent.fromKey(settings.accent)) {
+                        settings.accent = accent.key
+                        ThemeManager.notifyChanged(this@SettingsActivity)
+                        recreate()
+                    }
+                }
+            }
+            container.addView(holder)
+        }
+    }
+
+    // ---------------------------------------------------------------- behaviour
+
+    private fun setupBehaviour() {
+        binding.switchHaptics.isChecked = settings.haptics
+        binding.switchHaptics.setOnCheckedChangeListener { _, on -> settings.haptics = on }
+
+        binding.switchNaturalScroll.isChecked = settings.naturalScroll
+        binding.switchNaturalScroll.setOnCheckedChangeListener { _, on -> settings.naturalScroll = on }
+
+        binding.switchKeepOn.isChecked = settings.keepScreenOn
+        binding.switchKeepOn.setOnCheckedChangeListener { _, on -> settings.keepScreenOn = on }
+
+        binding.switchImmersive.isChecked = settings.immersive
+        binding.switchImmersive.setOnCheckedChangeListener { _, on -> settings.immersive = on }
+
+        binding.switchLatency.isChecked = settings.showLatency
+        binding.switchLatency.setOnCheckedChangeListener { _, on -> settings.showLatency = on }
+
+        val labels = listOf("off", "low", "medium", "high")
+        binding.sliderAccel.value = settings.acceleration.toFloat().coerceIn(0f, 3f)
+        binding.txtAccel.text = "Pointer acceleration: ${labels[settings.acceleration.coerceIn(0, 3)]}"
+        binding.sliderAccel.addOnChangeListener { _, value, _ ->
+            val level = value.toInt().coerceIn(0, 3)
+            settings.acceleration = level
+            binding.txtAccel.text = "Pointer acceleration: ${labels[level]}"
+        }
+    }
+
+    // ---------------------------------------------------------------- layouts
+
+    private fun setupLayouts() {
+        binding.btnExportLayouts.setOnClickListener { exportLauncher.launch("airmouse_layouts.json") }
         binding.btnImportLayouts.setOnClickListener {
             importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }
-
         binding.btnRestoreDefaults.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("Restore Defaults")
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Restore defaults")
                 .setMessage("This will delete all your layouts and restore the defaults. Are you sure?")
-                .setPositiveButton("Yes") { _, _ ->
+                .setPositiveButton("Restore") { _, _ ->
                     layoutManager.restoreDefaults()
                     Toast.makeText(this, "Defaults restored", Toast.LENGTH_SHORT).show()
                 }
-                .setNegativeButton("No", null)
+                .setNegativeButton("Cancel", null)
                 .show()
         }
     }
