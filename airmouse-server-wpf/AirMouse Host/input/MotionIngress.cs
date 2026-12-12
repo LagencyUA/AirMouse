@@ -22,8 +22,8 @@ namespace AirMouse_Host.input
         private double clientUnwrapped;
 
         private bool haveCum;
-        private int lastX, lastY, lastW;
-        private double cumX, cumY, cumW;
+        private int lastX, lastY, lastW, lastH;
+        private double cumX, cumY, cumW, cumH;
 
         public MotionIngress(MotionPlayer player)
         {
@@ -39,7 +39,7 @@ namespace AirMouse_Host.input
                 haveSeq = false;
                 haveClientTime = false;
                 haveCum = false;
-                cumX = cumY = cumW = 0;
+                cumX = cumY = cumW = cumH = 0;
                 sync.Reset();
             }
             player.Reset();
@@ -50,8 +50,9 @@ namespace AirMouse_Host.input
         /// <param name="x">cumulative X, 1/256 px</param>
         /// <param name="y">cumulative Y, 1/256 px</param>
         /// <param name="w">cumulative wheel, 1/256 wheel units (120 = one notch)</param>
+        /// <param name="h">cumulative horizontal wheel, 1/256 wheel units</param>
         /// <param name="nowMs">host monotonic arrival time</param>
-        public void OnPacket(uint seq, int clientMs, int x, int y, int w, double nowMs)
+        public void OnPacket(uint seq, int clientMs, int x, int y, int w, int h, double nowMs)
         {
             lock (gate)
             {
@@ -77,25 +78,26 @@ namespace AirMouse_Host.input
                 if (!haveCum)
                 {
                     haveCum = true;
-                    lastX = x; lastY = y; lastW = w;
+                    lastX = x; lastY = y; lastW = w; lastH = h;
                 }
 
                 cumX += unchecked(x - lastX) / 256.0;
                 cumY += unchecked(y - lastY) / 256.0;
                 cumW += unchecked(w - lastW) / 256.0;
-                lastX = x; lastY = y; lastW = w;
+                cumH += unchecked(h - lastH) / 256.0;
+                lastX = x; lastY = y; lastW = w; lastH = h;
 
-                player.Add(tHost, cumX, cumY, cumW, nowMs);
+                player.Add(tHost, cumX, cumY, cumW, cumH, nowMs);
             }
         }
 
         /// <summary>TCP fallback: relative deltas, timestamped by arrival.</summary>
-        public void AddRelative(double dx, double dy, double dw, double nowMs)
+        public void AddRelative(double dx, double dy, double dw, double dh, double nowMs)
         {
             lock (gate)
             {
-                cumX += dx; cumY += dy; cumW += dw;
-                player.Add(nowMs, cumX, cumY, cumW, nowMs);
+                cumX += dx; cumY += dy; cumW += dw; cumH += dh;
+                player.Add(nowMs, cumX, cumY, cumW, cumH, nowMs);
             }
         }
     }

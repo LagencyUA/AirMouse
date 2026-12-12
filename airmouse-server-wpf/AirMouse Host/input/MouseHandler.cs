@@ -7,7 +7,7 @@ namespace AirMouse_Host.input
     internal sealed class MouseHandler : IMotionSink, IDisposable
     {
         private readonly MotionPlayer player;
-        private readonly NativeInput.INPUT[] emitBuffer = new NativeInput.INPUT[2]; // used by the player thread only
+        private readonly NativeInput.INPUT[] emitBuffer = new NativeInput.INPUT[3]; // used by the player thread only
         private readonly bool[] held = new bool[5]; // left, right, middle, x1, x2
         private readonly object heldLock = new();
 
@@ -30,22 +30,45 @@ namespace AirMouse_Host.input
         public void Move(int dx, int dy)
         {
             if (dx == 0 && dy == 0) return;
-            Ingress.AddRelative(dx, dy, 0, player.NowMs);
+            Ingress.AddRelative(dx, dy, 0, 0, player.NowMs);
         }
 
         public void Scroll(int delta)
         {
             if (delta == 0) return;
-            Ingress.AddRelative(0, 0, delta, player.NowMs);
+            Ingress.AddRelative(0, 0, delta, 0, player.NowMs);
         }
 
-        void IMotionSink.Emit(int dx, int dy, int wheel)
+        public void HScroll(int delta)
+        {
+            if (delta == 0) return;
+            Ingress.AddRelative(0, 0, 0, delta, player.NowMs);
+        }
+
+        /// <summary>
+        /// Pinch zoom: Ctrl + wheel. Ctrl down, wheel and Ctrl up go out in ONE SendInput call, so Ctrl can never
+        /// get stuck and can never be released before the wheel event it belongs to.
+        /// </summary>
+        public void Zoom(int delta)
+        {
+            if (delta == 0) return;
+            player.Flush();
+            var buf = new NativeInput.INPUT[3];
+            buf[0] = NativeInput.Key(0x11, 0x1D, 0);
+            buf[1] = NativeInput.Mouse(0, 0, unchecked((uint)delta), NativeInput.MOUSEEVENTF_WHEEL);
+            buf[2] = NativeInput.Key(0x11, 0x1D, NativeInput.KEYEVENTF_KEYUP);
+            NativeInput.Send(buf, 3);
+        }
+
+        void IMotionSink.Emit(int dx, int dy, int wheel, int hwheel)
         {
             int n = 0;
             if (dx != 0 || dy != 0)
                 emitBuffer[n++] = NativeInput.Mouse(dx, dy, 0, NativeInput.MOUSEEVENTF_MOVE);
             if (wheel != 0)
                 emitBuffer[n++] = NativeInput.Mouse(0, 0, unchecked((uint)wheel), NativeInput.MOUSEEVENTF_WHEEL);
+            if (hwheel != 0)
+                emitBuffer[n++] = NativeInput.Mouse(0, 0, unchecked((uint)hwheel), NativeInput.MOUSEEVENTF_HWHEEL);
             NativeInput.Send(emitBuffer, n);
         }
 

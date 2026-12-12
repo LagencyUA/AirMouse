@@ -4,8 +4,8 @@ namespace AirMouse_Host.input
 {
     internal interface IMotionSink
     {
-        /// <summary>Relative cursor move and wheel delta, sent in one OS call.</summary>
-        void Emit(int dx, int dy, int wheel);
+        /// <summary>Relative cursor move, vertical and horizontal wheel delta, sent in one OS call.</summary>
+        void Emit(int dx, int dy, int wheel, int hwheel);
     }
 
     public readonly struct SmoothingProfile
@@ -59,6 +59,7 @@ namespace AirMouse_Host.input
         private readonly double[] xs = new double[Capacity];
         private readonly double[] ys = new double[Capacity];
         private readonly double[] ws = new double[Capacity];
+        private readonly double[] hs = new double[Capacity];
         private int head;
         private int count;
 
@@ -85,8 +86,8 @@ namespace AirMouse_Host.input
         private double lastDelayUpdateMs;
 
         private bool hasBase;
-        private double baseX, baseY, baseW;
-        private int sentX, sentY, sentW;
+        private double baseX, baseY, baseW, baseH;
+        private int sentX, sentY, sentW, sentH;
 
         private Thread? thread;
         private volatile bool stop;
@@ -137,7 +138,7 @@ namespace AirMouse_Host.input
                 head = 0;
                 count = 0;
                 hasBase = false;
-                sentX = sentY = sentW = 0;
+                sentX = sentY = sentW = sentH = 0;
                 lastSampleT = double.NegativeInfinity;
                 ageHead = ageCount = 0;
                 delay = profile.MinDelayMs;
@@ -147,15 +148,15 @@ namespace AirMouse_Host.input
         /// <summary>
         /// Add a sample. <paramref name="tMs"/> is on the host timeline; x/y/w are cumulative.
         /// </summary>
-        public void Add(double tMs, double x, double y, double w, double nowMs)
+        public void Add(double tMs, double x, double y, double w, double h, double nowMs)
         {
             lock (gate)
             {
                 if (!hasBase)
                 {
                     hasBase = true;
-                    baseX = x; baseY = y; baseW = w;
-                    sentX = sentY = sentW = 0;
+                    baseX = x; baseY = y; baseW = w; baseH = h;
+                    sentX = sentY = sentW = sentH = 0;
                 }
 
                 double t = tMs;
@@ -183,7 +184,7 @@ namespace AirMouse_Host.input
                 }
 
                 int idx = (head + count) % Capacity;
-                ts[idx] = t; xs[idx] = x; ys[idx] = y; ws[idx] = w;
+                ts[idx] = t; xs[idx] = x; ys[idx] = y; ws[idx] = w; hs[idx] = h;
                 count++;
                 lastSampleT = t;
             }
@@ -199,28 +200,29 @@ namespace AirMouse_Host.input
         {
             lock (emitLock)
             {
-                int dx, dy, dw;
+                int dx, dy, dw, dh;
                 lock (gate)
                 {
                     if (!hasBase || count == 0) return;
                     int last = (head + count - 1) % Capacity;
                     head = last;
                     count = 1;
-                    Quantise(xs[last], ys[last], ws[last], out dx, out dy, out dw);
+                    Quantise(xs[last], ys[last], ws[last], hs[last], out dx, out dy, out dw, out dh);
                 }
 
-                if (dx != 0 || dy != 0 || dw != 0)
-                    sink.Emit(dx, dy, dw);
+                if (dx != 0 || dy != 0 || dw != 0 || dh != 0)
+                    sink.Emit(dx, dy, dw, dh);
             }
         }
 
-        private void Quantise(double px, double py, double pw, out int dx, out int dy, out int dw)
+        private void Quantise(double px, double py, double pw, double ph, out int dx, out int dy, out int dw, out int dh)
         {
             int tx = (int)Math.Floor(px - baseX + 0.5);
             int ty = (int)Math.Floor(py - baseY + 0.5);
             int tw = (int)Math.Floor(pw - baseW + 0.5);
-            dx = tx - sentX; dy = ty - sentY; dw = tw - sentW;
-            sentX = tx; sentY = ty; sentW = tw;
+            int th = (int)Math.Floor(ph - baseH + 0.5);
+            dx = tx - sentX; dy = ty - sentY; dw = tw - sentW; dh = th - sentH;
+            sentX = tx; sentY = ty; sentW = tw; sentH = th;
         }
 
         // Called under 'gate'. Fast attack, slow release.
@@ -257,7 +259,7 @@ namespace AirMouse_Host.input
         {
             lock (emitLock)
             {
-                int dx, dy, dw;
+                int dx, dy, dw, dh;
                 bool active;
 
                 lock (gate)
@@ -282,7 +284,7 @@ namespace AirMouse_Host.input
                         count--;
                     }
 
-                    double px, py, pw;
+                    double px, py, pw, ph;
                     if (count >= 2 && target > ts[head])
                     {
                         int i1 = (head + 1) % Capacity;
@@ -291,20 +293,21 @@ namespace AirMouse_Host.input
                         px = xs[head] + (xs[i1] - xs[head]) * f;
                         py = ys[head] + (ys[i1] - ys[head]) * f;
                         pw = ws[head] + (ws[i1] - ws[head]) * f;
+                        ph = hs[head] + (hs[i1] - hs[head]) * f;
                         active = true;
                     }
                     else
                     {
                         // Before the first sample or holding on the newest one.
-                        px = xs[head]; py = ys[head]; pw = ws[head];
+                        px = xs[head]; py = ys[head]; pw = ws[head]; ph = hs[head];
                         active = count >= 2 || target < ts[head];
                     }
 
-                    Quantise(px, py, pw, out dx, out dy, out dw);
+                    Quantise(px, py, pw, ph, out dx, out dy, out dw, out dh);
                 }
 
-                if (dx != 0 || dy != 0 || dw != 0)
-                    sink.Emit(dx, dy, dw);
+                if (dx != 0 || dy != 0 || dw != 0 || dh != 0)
+                    sink.Emit(dx, dy, dw, dh);
 
                 return active;
             }

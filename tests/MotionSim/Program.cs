@@ -11,7 +11,7 @@ class Sink : IMotionSink
 {
     public double Now;
     public List<Emit> Log = new();
-    public void Emit(int dx, int dy, int wheel) { if (dx != 0) Log.Add(new Emit(Now, dx)); }
+    public void Emit(int dx, int dy, int wheel, int hwheel) { if (dx != 0) Log.Add(new Emit(Now, dx)); }
 }
 
 static class Sim
@@ -133,7 +133,7 @@ static class Sim
             while (pi < packets.Count && packets[pi].arrive <= tick)
             {
                 var p = packets[pi++];
-                ingress.OnPacket(p.seq, p.t32, p.x, 0, 0, p.arrive);
+                ingress.OnPacket(p.seq, p.t32, p.x, 0, 0, 0, p.arrive);
             }
             sink.Now = tick;
             player.Tick(tick);

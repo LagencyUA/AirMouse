@@ -11,7 +11,7 @@ namespace AirMouse_Host.net
     /// UDP side channel on the same port number as the TCP listener.
     ///
     ///   header  : 'A' 'M' type flags
-    ///   MOTION  : header | token u32 | seq u32 | clientMs i32 | x i32 | y i32 | wheel i32   (28 bytes, little endian)
+    ///   MOTION  : header | token u32 | seq u32 | clientMs i32 | x i32 | y i32 | wheel i32 [| hwheel i32]   (28 or 32 bytes, little endian)
     ///   HELLO   : header | token u32                                   -> ACK  (same layout)
     ///   PING    : header | token u32 | echo u32                        -> PONG (same layout)
     ///   DISCOVER: header                                               -> ANNOUNCE: header | port u16 | busy u8 | nameLen u8 | name
@@ -142,7 +142,8 @@ namespace AirMouse_Host.net
                     int x = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(16));
                     int y = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(20));
                     int w = BinaryPrimitives.ReadInt32LittleEndian(span.Slice(24));
-                    mouse.Ingress.OnPacket(seq, t, x, y, w, now);
+                    int h = n >= 32 ? BinaryPrimitives.ReadInt32LittleEndian(span.Slice(28)) : 0; // optional horizontal wheel
+                    mouse.Ingress.OnPacket(seq, t, x, y, w, h, now);
                     break;
                 }
                 case TypeHello:
