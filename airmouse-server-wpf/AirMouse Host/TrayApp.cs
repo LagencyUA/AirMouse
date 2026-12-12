@@ -69,7 +69,7 @@ namespace AirMouse_Host
         {
             menu = new ContextMenuStrip();
 
-            menu.Items.Add(new ToolStripLabel("AirMouse Host v1.1"));
+            menu.Items.Add(new ToolStripLabel($"AirMouse Host v{typeof(TrayApp).Assembly.GetName().Version?.ToString(3)}"));
             menu.Items.Add(new ToolStripSeparator());
 
             // Local IP and Port (click to copy)

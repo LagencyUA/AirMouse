@@ -103,3 +103,13 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 * Host: auto-discovery on LAN, per-session UDP token, PIN rate-limit, idle timeout, "Cursor smoothing" profiles (Low latency / Balanced / Smoothest), start with Windows, tray icon with connection state, click IP/PIN to copy.
 * Client: light/dark/system theme, 10 accent colours, AMOLED black, host discovery chips, immersive + keep-screen-on, latency indicator, double-back to disconnect, haptics, pointer acceleration, natural-scroll toggle, edit mode asks only when there are unsaved changes.
 * Windows Firewall: the first start asks to allow the app - allow **private networks**; the same rule covers the UDP motion channel.
+
+### Gestures (touchpad and layouts)
+
+| Gesture | Action |
+|---|---|
+| 1 finger move / tap / hold | cursor / left click / drag |
+| 2 fingers tap | right click |
+| 2 fingers up/down, left/right | scroll, horizontal scroll |
+| 2 fingers pinch | zoom (Ctrl + wheel) |
+| 3 fingers sideways (anywhere) or 2 fingers sideways outside the touchpad | previous / next layout |
