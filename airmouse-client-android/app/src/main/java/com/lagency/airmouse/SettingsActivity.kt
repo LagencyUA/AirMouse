@@ -149,6 +149,16 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchNaturalScroll.isChecked = settings.naturalScroll
         binding.switchNaturalScroll.setOnCheckedChangeListener { _, on -> settings.naturalScroll = on }
 
+        binding.sliderGap.value = settings.widgetGap.toFloat().coerceIn(0f, 8f)
+        binding.txtGap.text = "Space between widgets: ${settings.widgetGap} dp"
+        binding.sliderGap.addOnChangeListener { _, value, _ ->
+            settings.widgetGap = value.toInt()
+            binding.txtGap.text = "Space between widgets: ${value.toInt()} dp"
+        }
+
+        binding.switchSwipe.isChecked = settings.swipeLayouts
+        binding.switchSwipe.setOnCheckedChangeListener { _, on -> settings.swipeLayouts = on }
+
         binding.switchKeepOn.isChecked = settings.keepScreenOn
         binding.switchKeepOn.setOnCheckedChangeListener { _, on -> settings.keepScreenOn = on }
 

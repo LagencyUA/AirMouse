@@ -157,6 +157,16 @@
             android:layout_marginTop="8dp"
             android:text="Connect" />
 
+        <Button
+            android:id="@+id/btnOfflineLayouts"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Layouts (no connection needed)"
+            android:textAllCaps="false"
+            app:icon="@drawable/ic_layouts" />
+
         <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"

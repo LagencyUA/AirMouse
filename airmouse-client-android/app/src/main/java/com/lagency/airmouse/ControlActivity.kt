@@ -1,11 +1,11 @@
 package com.lagency.airmouse
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
-import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -14,39 +14,56 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
-import com.google.gson.Gson
 import com.lagency.airmouse.data.LayoutManager
 import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.databinding.ActivityControlBinding
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.LayoutData
 import com.lagency.airmouse.network.ConnectionHolder
-import com.lagency.airmouse.ui.ControlEditManager
+import com.lagency.airmouse.ui.ControlEditorPanel
+import com.lagency.airmouse.ui.ControlHeader
 import com.lagency.airmouse.ui.ThemeManager
-import kotlinx.coroutines.Job
+import com.lagency.airmouse.ui.dialogs.LayoutDialogs
+import com.lagency.airmouse.ui.dialogs.LayoutPickerSheet
+import com.lagency.airmouse.util.Json
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class ControlActivity : AppCompatActivity() {
+/**
+ * The control screen. Works connected (input is sent to the host) and offline (layouts can be browsed and
+ * edited without a connection, nothing is sent).
+ */
+class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
+
+    companion object {
+        private const val EXTRA_OFFLINE = "offline"
+
+        fun intent(context: Context, offline: Boolean) =
+            Intent(context, ControlActivity::class.java).putExtra(EXTRA_OFFLINE, offline)
+    }
+
     private lateinit var binding: ActivityControlBinding
+    private lateinit var header: ControlHeader
+    private lateinit var editor: ControlEditorPanel
     private lateinit var layoutManager: LayoutManager
-    private lateinit var editManager: ControlEditManager
     private lateinit var settings: SettingsManager
     private val networkService = ConnectionHolder.networkService
-    private val gson = Gson()
-    private var listenJob: Job? = null
+    private val gson = Json.gson
 
+    private var offline = false
     private var currentLayoutName: String? = null
     private var isEditMode = false
     private var editSnapshot: String? = null
+    private var editOriginalName: String? = null
     private var activeDialog: AlertDialog? = null
     private var appliedThemeVersion = 0
     private var lastBackPress = 0L
+
+    // ================================================================== lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,45 +73,38 @@ class ControlActivity : AppCompatActivity() {
         setContentView(binding.root)
         ThemeManager.edgeToEdge(this, binding.root)
 
+        offline = intent.getBooleanExtra(EXTRA_OFFLINE, false) || !networkService.isConnected()
         layoutManager = LayoutManager.getInstance(this)
-        editManager = ControlEditManager(
-            binding = binding,
+
+        header = ControlHeader(binding, this).also { it.setOffline(offline) }
+        editor = ControlEditorPanel(
+            ui = binding.editorPanel,
+            onApply = { rerenderEditedLayout() },
             onDelete = { control ->
-                binding.layoutWorkingArea.getLayoutData()?.let { layout ->
+                binding.layoutWorkingArea.getLayoutData()?.let {
                     binding.layoutWorkingArea.clearSelection()
-                    layout.controls.remove(control)
-                    binding.layoutWorkingArea.setLayout(layout) { handleControlClick(it) }
-                }
-            },
-            onSave = {
-                binding.layoutWorkingArea.getLayoutData()?.let { layout ->
-                    layout.controls.sortBy { it.zIndex }
-                    binding.layoutWorkingArea.setLayout(layout) { handleControlClick(it) }
+                    it.controls.remove(control)
+                    rerenderEditedLayout()
                 }
             }
         )
 
-        if (!networkService.isConnected()) {
-            Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show()
-            finish()
-            return
+        with(binding.layoutWorkingArea) {
+            inputSink = if (offline) null else networkService
+            onSelectionChanged = { control ->
+                header.setWidgetSelected(control != null)
+                if (control == null) editor.hide()
+            }
+            onLayoutSwipe = { direction -> cycleLayout(direction) }
         }
 
-        binding.layoutWorkingArea.inputSink = networkService
+        if (!offline) observeConnection()
 
-        setupHeader()
-        setupLayoutWorkingArea()
-        setupEditPanel()
-        startListening()
-        observeLatency()
-
-        if (layoutManager.getAllLayoutNames().isEmpty()) {
-            layoutManager.createDefaultLayouts()
-        }
-        currentLayoutName = settings.selectedLayout?.takeIf { layoutManager.getAllLayoutNames().contains(it) }
+        if (layoutManager.getAllLayoutNames().isEmpty()) layoutManager.createDefaultLayouts()
+        currentLayoutName = settings.selectedLayout?.takeIf { layoutManager.hasLayout(it) }
             ?: layoutManager.getAllLayoutNames().firstOrNull()
-        refreshLayoutTabs()
-        currentLayoutName?.let { switchLayout(it) }
+        currentLayoutName?.let { switchLayout(it, hint = false) }
+        renderStatus(networkService.usingUdp.value, networkService.rtt.value)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = handleBack()
@@ -103,24 +113,26 @@ class ControlActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!networkService.isConnected()) {
+        if (!offline && !networkService.isConnected()) {
             finish()
             return
         }
-        if (SettingsManager(this).themeVersion != appliedThemeVersion) {
+        if (settings.themeVersion != appliedThemeVersion) {
             recreate()
             return
         }
         applyWindowBehaviour()
-        updateLatencyVisibility()
-        if (!isEditMode) {
-            val allNames = layoutManager.getAllLayoutNames()
-            if (currentLayoutName == null || !allNames.contains(currentLayoutName)) {
-                currentLayoutName = allNames.firstOrNull()
-            }
-            refreshLayoutTabs()
-            currentLayoutName?.let { switchLayout(it) }
+        binding.layoutWorkingArea.reloadPreferences()
+        renderStatus(networkService.usingUdp.value, networkService.rtt.value)
+        if (!isEditMode && !layoutManager.hasLayout(currentLayoutName ?: "")) {
+            currentLayoutName = layoutManager.getAllLayoutNames().firstOrNull()
         }
+        if (!isEditMode) currentLayoutName?.let { switchLayout(it, hint = false) }
+    }
+
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        super.onDestroy()
     }
 
     private fun applyWindowBehaviour() {
@@ -137,113 +149,206 @@ class ControlActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
     }
 
-    // ---------------------------------------------------------------- back / disconnect
+    // ================================================================== connection
 
-    private fun handleBack() {
-        if (isEditMode) {
-            requestLeaveEdit()
-            return
-        }
-        val now = System.currentTimeMillis()
-        if (now - lastBackPress < 2000) {
-            disconnectAndExit()
-        } else {
-            lastBackPress = now
-            Toast.makeText(this, "Press back again to disconnect", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun observeLatency() {
+    private fun observeConnection() {
         lifecycleScope.launch {
-            combine(networkService.usingUdp, networkService.rtt) { udp, rtt -> udp to rtt }.collect { (udp, rtt) ->
-                binding.txtLatency.text = when {
-                    udp && rtt >= 0 -> "UDP · $rtt ms"
-                    udp -> "UDP"
-                    else -> "TCP"
+            combine(networkService.usingUdp, networkService.rtt) { udp, rtt -> udp to rtt }
+                .collect { (udp, rtt) -> renderStatus(udp, rtt) }
+        }
+        lifecycleScope.launch {
+            networkService.messages.collect { line ->
+                try {
+                    val packet = gson.fromJson(line, Map::class.java)
+                    if (packet["Type"] == "system" && packet["Action"] == "disconnect") {
+                        Toast.makeText(this@ControlActivity, packet["Message"] as? String, Toast.LENGTH_SHORT).show()
+                        finish()
+                    }
+                } catch (_: Exception) {
                 }
             }
         }
     }
 
-    private fun updateLatencyVisibility() {
-        binding.txtLatency.visibility = if (settings.showLatency && !isEditMode) View.VISIBLE else View.GONE
-    }
-
-    // ---------------------------------------------------------------- setup
-
-    private fun setupLayoutWorkingArea() {
-        binding.layoutWorkingArea.onSelectionChanged = { control ->
-            val hasSelection = control != null
-            binding.btnEditElement.isEnabled = hasSelection
-            binding.btnEditElement.alpha = if (hasSelection) 1.0f else 0.5f
-            if (!hasSelection) editManager.hidePanel()
+    private fun renderStatus(udp: Boolean, rtt: Int) {
+        val text = when {
+            offline -> "Offline"
+            udp && rtt >= 0 -> "UDP · $rtt ms"
+            udp -> "UDP"
+            else -> "TCP"
         }
+        header.setStatus(text, visible = !isEditMode && (offline || settings.showLatency))
     }
 
-    private fun setupHeader() {
-        binding.btnBack.setOnClickListener { handleBack() }
-        binding.btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        binding.btnEditLayout.setOnClickListener { setEditMode(!isEditMode) }
-        binding.btnAddLayout.setOnClickListener { showAddLayoutDialog() }
-
-        binding.btnRenameLayout.setOnClickListener { showRenameLayoutDialog() }
-        binding.btnAddElement.setOnClickListener {
-            binding.layoutWorkingArea.getLayoutData()?.let { layout ->
-                val newControl = ControlElement(
-                    id = "btn_${System.currentTimeMillis()}",
-                    name = "",
-                    x = 0, y = 0, width = 2, height = 2,
-                    action = "key_press",
-                    payload = gson.toJson(mapOf("Key" to "A"))
-                )
-                layout.controls.add(newControl)
-                binding.layoutWorkingArea.setLayout(layout) { handleControlClick(it) }
-                binding.layoutWorkingArea.reselectById(newControl.id)
+    private fun disconnectAndExit() {
+        lifecycleScope.launch {
+            withContext(NonCancellable) {
+                networkService.sendSystemAction("disconnect")
+                networkService.disconnect()
+                finish()
             }
         }
+    }
 
-        binding.btnEditElement.setOnClickListener {
-            binding.layoutWorkingArea.getSelectedControl()?.let { editManager.showPanel(it) }
+    private fun handleBack() {
+        when {
+            editor.isVisible -> editor.hide()
+            isEditMode -> requestLeaveEdit()
+            offline -> finish()
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPress < 2000) disconnectAndExit()
+                else {
+                    lastBackPress = now
+                    Toast.makeText(this, "Press back again to disconnect", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
-
-        binding.btnDeleteLayout.setOnClickListener { showDeleteLayoutDialog() }
-        binding.btnCancelEdit.setOnClickListener { requestLeaveEdit() }
-        binding.btnSaveEdit.setOnClickListener { saveEdit() }
     }
 
-    private fun setupEditPanel() {
-        binding.btnCloseEditPanel.setOnClickListener { editManager.hidePanel() }
+    // ================================================================== layouts
+
+    private fun switchLayout(name: String, hint: Boolean = true) {
+        val layout = layoutManager.loadLayout(name) ?: return
+        currentLayoutName = name
+        settings.selectedLayout = name
+        binding.layoutWorkingArea.setLayout(layout, resetState = true)
+        header.setLayoutName(name)
+        if (hint) showLayoutHint(name)
     }
 
-    // ---------------------------------------------------------------- edit mode
+    /** Swipe gesture: +1 next, -1 previous (wraps around). */
+    private fun cycleLayout(direction: Int) {
+        val names = layoutManager.getAllLayoutNames()
+        if (names.size < 2) return
+        val index = names.indexOf(currentLayoutName).coerceAtLeast(0)
+        val target = names[(index + direction + names.size) % names.size]
+        if (settings.haptics) binding.root.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        switchLayout(target)
+    }
 
-    private fun setEditMode(enabled: Boolean) {
+    private fun showLayoutHint(name: String) {
+        val names = layoutManager.getAllLayoutNames()
+        val position = names.indexOf(name) + 1
+        binding.txtLayoutHint.text = if (names.size > 1) "$name  ($position/${names.size})" else name
+        binding.txtLayoutHint.animate().cancel()
+        binding.txtLayoutHint.alpha = 1f
+        binding.txtLayoutHint.animate().alpha(0f).setStartDelay(900).setDuration(350).start()
+    }
+
+    private fun rerenderEditedLayout() {
+        binding.layoutWorkingArea.getLayoutData()?.let { layout ->
+            layout.controls.sortBy { it.zIndex }
+            binding.layoutWorkingArea.setLayout(layout, resetState = false)
+        }
+    }
+
+    // ================================================================== header callbacks
+
+    override fun onLayoutPickerClicked() {
+        LayoutPickerSheet.show(
+            context = this,
+            names = layoutManager.getAllLayoutNames(),
+            current = currentLayoutName,
+            swipeHint = settings.swipeLayouts,
+            onPick = { if (it != currentLayoutName) switchLayout(it) },
+            onNew = { showNewLayoutDialog() }
+        )
+    }
+
+    override fun onEditClicked() = setEditMode(true)
+    override fun onSettingsClicked() = startActivity(Intent(this, SettingsActivity::class.java))
+    override fun onDisconnectClicked() = disconnectAndExit()
+    override fun onCancelEdit() = requestLeaveEdit()
+    override fun onSaveEdit() = saveEdit()
+
+    override fun onWidgetProperties() {
+        binding.layoutWorkingArea.getSelectedControl()?.let { editor.show(it) }
+    }
+
+    override fun onAddWidget() {
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        val control = ControlElement(
+            id = "btn_${System.currentTimeMillis()}",
+            name = "",
+            x = 0, y = 0,
+            width = minOf(2, layout.gridWidth), height = minOf(2, layout.gridHeight),
+            action = "key_press",
+            payload = gson.toJson(mapOf("Key" to "A"))
+        )
+        layout.controls.add(control)
+        rerenderEditedLayout()
+        binding.layoutWorkingArea.reselectById(control.id)
+        header.setWidgetSelected(true)
+    }
+
+    override fun onRenameLayout() {
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        val others = layoutManager.getAllLayoutNames().filter { it != editOriginalName }
+        LayoutDialogs.rename(this, layout.name, others) { newName ->
+            layout.name = newName // applied for real on Save
+            header.setEditTitle(newName)
+        }
+    }
+
+    override fun onGridSize() {
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        editor.hide()
+        LayoutDialogs.gridSize(this, layout.gridWidth, layout.gridHeight) { columns, rows ->
+            binding.layoutWorkingArea.clearSelection()
+            layout.resizeGrid(columns, rows)
+            rerenderEditedLayout()
+        }
+    }
+
+    override fun onDeleteLayout() {
+        val name = editOriginalName ?: currentLayoutName ?: return
+        activeDialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Delete layout")
+            .setMessage("Delete '$name'? This cannot be undone.")
+            .setPositiveButton("Delete") { _, _ ->
+                layoutManager.deleteLayout(name)
+                setEditMode(false, reload = false)
+                val next = layoutManager.getAllLayoutNames().firstOrNull()
+                    ?: run { layoutManager.createDefaultLayouts(); layoutManager.getAllLayoutNames().first() }
+                switchLayout(next)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showNewLayoutDialog() {
+        LayoutDialogs.newLayout(this, layoutManager.getAllLayoutNames()) { name, columns, rows ->
+            val layout = LayoutData(name = name, gridWidth = columns, gridHeight = rows)
+            layoutManager.saveLayout(layout)
+            switchLayout(name)
+            setEditMode(true) // an empty layout is only useful in edit mode
+        }
+    }
+
+    // ================================================================== edit mode
+
+    private fun setEditMode(enabled: Boolean, reload: Boolean = true) {
         isEditMode = enabled
         binding.layoutWorkingArea.isEditMode = enabled
+        editor.hide()
 
-        // Work on a fresh deep copy when entering, discard unsaved visual changes when leaving.
-        currentLayoutName?.let { switchLayout(it) }
+        // entering: work on a fresh copy; leaving: reload the saved version (drops unsaved visual changes)
+        if (reload) currentLayoutName?.let { name ->
+            layoutManager.loadLayout(name)?.let { binding.layoutWorkingArea.setLayout(it, resetState = enabled) }
+        }
+        editOriginalName = if (enabled) currentLayoutName else null
         editSnapshot = if (enabled) gson.toJson(binding.layoutWorkingArea.getLayoutData()) else null
 
-        if (!enabled) editManager.hidePanel()
-
-        binding.btnBack.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.layoutsScrollView.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.btnAddLayout.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.btnSettings.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.editToolsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-        updateLatencyVisibility()
-
-        binding.btnEditLayout.isEnabled = !enabled
-        binding.btnEditLayout.visibility = if (enabled) View.GONE else View.VISIBLE
+        header.setEditMode(enabled)
+        header.setWidgetSelected(false)
+        if (enabled) header.setEditTitle(currentLayoutName)
+        renderStatus(networkService.usingUdp.value, networkService.rtt.value)
     }
 
-    private fun hasUnsavedChanges(): Boolean {
-        val now = gson.toJson(binding.layoutWorkingArea.getLayoutData())
-        return now != editSnapshot
-    }
+    private fun hasUnsavedChanges() = gson.toJson(binding.layoutWorkingArea.getLayoutData()) != editSnapshot
 
-    /** Leaving edit mode: only ask when there really is something to lose. */
+    /** Leaving edit mode: only ask when there is something to lose. */
     private fun requestLeaveEdit() {
         if (!hasUnsavedChanges()) {
             setEditMode(false)
@@ -258,131 +363,23 @@ class ControlActivity : AppCompatActivity() {
     }
 
     private fun saveEdit() {
-        binding.layoutWorkingArea.getLayoutData()?.let { layoutManager.saveLayout(it) }
-        setEditMode(false)
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        val original = editOriginalName
+        if (original != null && original != layout.name) {
+            // rename first (also keeps the layout's position in the list), then store the content
+            val newName = layout.name
+            layout.name = original
+            if (layoutManager.renameLayout(original, newName)) {
+                layout.name = newName
+                currentLayoutName = newName
+                settings.selectedLayout = newName
+            } else {
+                Toast.makeText(this, "Could not rename: name already in use", Toast.LENGTH_LONG).show()
+            }
+        }
+        layoutManager.saveLayout(layout)
+        header.setLayoutName(layout.name)
+        setEditMode(false, reload = false)
         Snackbar.make(binding.root, "Layout saved", Snackbar.LENGTH_SHORT).show()
-    }
-
-    // ---------------------------------------------------------------- layouts
-
-    private fun refreshLayoutTabs() {
-        binding.layoutsContainer.removeAllViews()
-        val d = resources.displayMetrics.density
-        layoutManager.getAllLayoutNames().forEach { name ->
-            val selected = name == currentLayoutName
-            val attr = if (selected) com.google.android.material.R.attr.materialButtonStyle
-            else com.google.android.material.R.attr.materialButtonOutlinedStyle
-            val btn = MaterialButton(this, null, attr).apply {
-                text = name
-                isAllCaps = false
-                textSize = 13f
-                minWidth = 0
-                minimumWidth = 0
-                insetTop = (6 * d).toInt()
-                insetBottom = (6 * d).toInt()
-                cornerRadius = (18 * d).toInt()
-                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { setMargins((3 * d).toInt(), 0, (3 * d).toInt(), 0) }
-                setOnClickListener { if (name != currentLayoutName) switchLayout(name) }
-            }
-            binding.layoutsContainer.addView(btn)
-        }
-    }
-
-    private fun switchLayout(name: String) {
-        currentLayoutName = name
-        settings.selectedLayout = name
-        layoutManager.loadLayout(name)?.let { layout ->
-            binding.layoutWorkingArea.resetModifiers()
-            binding.layoutWorkingArea.setLayout(layout) { control -> handleControlClick(control) }
-        }
-        refreshLayoutTabs()
-    }
-
-    private fun handleControlClick(control: ControlElement) {
-        // Ordered, non-blocking: goes through the single writer thread.
-        networkService.post(control.action, control.payload)
-    }
-
-    private fun startListening() {
-        listenJob = lifecycleScope.launch {
-            networkService.messages.collect { line ->
-                try {
-                    val basePacket = gson.fromJson(line, Map::class.java)
-                    if (basePacket["Type"] == "system" && basePacket["Action"] == "disconnect") {
-                        val message = basePacket["Message"] as? String
-                        Toast.makeText(this@ControlActivity, message, Toast.LENGTH_SHORT).show()
-                        finish()
-                    }
-                } catch (e: Exception) { }
-            }
-        }
-    }
-
-    // ---------------------------------------------------------------- dialogs
-
-    private fun showRenameLayoutDialog() {
-        val oldName = currentLayoutName ?: return
-        val input = EditText(this).apply { setText(oldName); selectAll() }
-        activeDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Rename layout")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                val newName = input.text.toString().trim()
-                if (newName.isNotEmpty() && layoutManager.renameLayout(oldName, newName)) {
-                    currentLayoutName = newName
-                    settings.selectedLayout = newName
-                    refreshLayoutTabs()
-                }
-            }
-            .setNegativeButton("Cancel", null).show()
-    }
-
-    private fun showDeleteLayoutDialog() {
-        val name = currentLayoutName ?: return
-        activeDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Delete layout")
-            .setMessage("Delete '$name'?")
-            .setPositiveButton("Delete") { _, _ ->
-                layoutManager.deleteLayout(name)
-                val first = layoutManager.getAllLayoutNames().firstOrNull()
-                if (first != null) switchLayout(first) else {
-                    layoutManager.createDefaultLayouts()
-                    switchLayout("Mouse")
-                }
-                setEditMode(false)
-            }
-            .setNegativeButton("Cancel", null).show()
-    }
-
-    private fun showAddLayoutDialog() {
-        val input = EditText(this).apply { hint = "New layout name" }
-        activeDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("New layout")
-            .setView(input)
-            .setPositiveButton("Create") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isNotEmpty()) {
-                    layoutManager.saveLayout(LayoutData(name = name))
-                    switchLayout(name)
-                    setEditMode(true) // an empty layout is only useful in edit mode
-                }
-            }
-            .setNegativeButton("Cancel", null).show()
-    }
-
-    private fun disconnectAndExit() {
-        lifecycleScope.launch {
-            withContext(NonCancellable) {
-                networkService.sendSystemAction("disconnect")
-                networkService.disconnect()
-                finish()
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        listenJob?.cancel()
-        activeDialog?.dismiss()
-        super.onDestroy()
     }
 }

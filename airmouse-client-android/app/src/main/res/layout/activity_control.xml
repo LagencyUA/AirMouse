@@ -1,151 +1,148 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Header -->
-    <LinearLayout
+    <!-- Top bar: slim, one row per mode -->
+    <FrameLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurfaceContainer"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp"
-        android:paddingVertical="2dp"
         app:layout_constraintTop_toTopOf="parent">
 
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Back"
-            android:src="@drawable/ic_back" />
-
-        <HorizontalScrollView
-            android:id="@+id/layoutsScrollView"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/layoutsContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp" />
-        </HorizontalScrollView>
-
-        <!-- Edit Mode Tools -->
+        <!-- normal mode: layout switcher | status | edit | more -->
         <LinearLayout
-            android:id="@+id/editToolsContainer"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
+            android:id="@+id/headerNormal"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:visibility="gone">
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
 
-            <ImageButton
-                android:id="@+id/btnRenameLayout"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Rename Layout"
-                android:src="@drawable/ic_rename" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLayoutPicker"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="220dp"
+                android:singleLine="true"
+                android:text="Layout"
+                android:textAllCaps="false"
+                android:tooltipText="Switch layout"
+                app:icon="@drawable/ic_layouts"
+                app:iconPadding="8dp" />
 
-            <ImageButton
-                android:id="@+id/btnAddElement"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Add Element"
-                android:src="@drawable/ic_add_box" />
-
-            <ImageButton
-                android:id="@+id/btnEditElement"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Edit Element"
-                android:src="@drawable/ic_edit_element"
-                android:alpha="0.5"
-                android:enabled="false" />
-
-            <View
+            <Space
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
+            <TextView
+                android:id="@+id/txtStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_status_pill"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="3dp"
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
             <ImageButton
-                android:id="@+id/btnDeleteLayout"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:id="@+id/btnEditLayout"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Delete Layout"
-                android:src="@drawable/ic_delete" />
+                android:contentDescription="Edit layout"
+                android:src="@drawable/ic_edit_layout"
+                android:tooltipText="Edit layout" />
+
+            <ImageButton
+                android:id="@+id/btnMore"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="More"
+                android:src="@drawable/ic_more"
+                android:tooltipText="More" />
+        </LinearLayout>
+
+        <!-- edit mode: cancel | title | add | properties | more | save -->
+        <LinearLayout
+            android:id="@+id/headerEdit"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="8dp"
+            android:visibility="gone">
 
             <ImageButton
                 android:id="@+id/btnCancelEdit"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Cancel"
-                android:src="@drawable/ic_close" />
+                android:contentDescription="Cancel editing"
+                android:src="@drawable/ic_close"
+                android:tooltipText="Cancel editing" />
+
+            <TextView
+                android:id="@+id/txtEditTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textAppearance="@style/TextAppearance.Material3.TitleSmall" />
 
             <ImageButton
-                android:id="@+id/btnSaveEdit"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:id="@+id/btnAddElement"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Save"
-                android:src="@drawable/ic_check" />
+                android:contentDescription="Add widget"
+                android:src="@drawable/ic_add_widget"
+                android:tooltipText="Add widget" />
 
+            <ImageButton
+                android:id="@+id/btnEditElement"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:alpha="0.4"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Widget properties"
+                android:enabled="false"
+                android:src="@drawable/ic_widget_props"
+                android:tooltipText="Widget properties (select a widget first)" />
+
+            <ImageButton
+                android:id="@+id/btnMoreEdit"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Layout options"
+                android:src="@drawable/ic_more"
+                android:tooltipText="Rename, grid size, delete" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSaveEdit"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:text="Save"
+                android:textAllCaps="false"
+                app:icon="@drawable/ic_check" />
         </LinearLayout>
+    </FrameLayout>
 
-        <TextView
-            android:id="@+id/txtLatency"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="6dp"
-            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:visibility="gone" />
-
-        <ImageButton
-            android:id="@+id/btnEditLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Edit Layout"
-            android:src="@drawable/ic_edit" />
-
-        <ImageButton
-            android:id="@+id/btnAddLayout"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Add Layout"
-            android:src="@drawable/ic_add" />
-
-        <ImageButton
-            android:id="@+id/btnSettings"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Settings"
-            android:src="@drawable/ic_settings" />
-
-    </LinearLayout>
-
-    <!-- Working Area -->
-    <com.lagency.airmouse.ui.GridSnapLayout
+    <!-- Working area -->
+    <com.lagency.airmouse.ui.grid.GridSnapLayout
         android:id="@+id/layoutWorkingArea"
         android:layout_width="0dp"
         android:layout_height="0dp"
@@ -155,229 +152,31 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/header" />
 
-    <!-- Button Edit Panel (Hidden by default) -->
-    <LinearLayout
-        android:id="@+id/buttonEditPanel"
+    <!-- short "Mouse (2/4)" hint after switching layouts -->
+    <TextView
+        android:id="@+id/txtLayoutHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="24dp"
+        android:alpha="0"
+        android:background="@drawable/bg_status_pill"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+        android:textColor="?attr/colorOnSurface"
+        app:layout_constraintBottom_toBottomOf="@id/layoutWorkingArea"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Widget properties (edit mode, hidden until requested) -->
+    <include
+        android:id="@+id/editorPanel"
+        layout="@layout/view_control_editor"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:background="?attr/colorSurfaceContainerHigh"
-        android:elevation="16dp"
-        android:orientation="vertical"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintHeight_default="percent"
-        app:layout_constraintHeight_percent="0.45">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="8dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Edit Button"
-                android:textAppearance="@style/TextAppearance.Material3.TitleLarge" />
-
-            <ImageButton
-                android:id="@+id/btnCloseEditPanel"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Hide"
-                android:src="@drawable/ic_visibility_off" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="?attr/colorOutlineVariant" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:padding="16dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Element Type" />
-
-                <Spinner
-                    android:id="@+id/spinnerControlType"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="16dp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Custom Label (leave empty for auto)" />
-
-                <EditText
-                    android:id="@+id/editControlName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="Auto-generated name"
-                    android:inputType="text" />
-
-                <!-- Mouse Pad Settings -->
-                <LinearLayout
-                    android:id="@+id/containerMousePadSettings"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/txtSensitivity"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="Movement Sensitivity: 1.0" />
-
-                    <SeekBar
-                        android:id="@+id/seekSensitivity"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:max="7"
-                        android:progress="3" />
-
-                    <TextView
-                        android:id="@+id/txtScrollSensitivity"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
-                        android:text="Scroll Sensitivity: 1.0" />
-
-                    <SeekBar
-                        android:id="@+id/seekScrollSensitivity"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:max="7"
-                        android:progress="3" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/containerModifierOption"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <CheckBox
-                        android:id="@+id/checkIsModifier"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Act as modifier" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="Predefined Action" />
-
-                <Spinner
-                    android:id="@+id/spinnerPredefinedKeys"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <CheckBox
-                        android:id="@+id/checkCustomPayload"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Custom Char Payload" />
-                </LinearLayout>
-
-                <EditText
-                    android:id="@+id/editCustomPayload"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:enabled="false"
-                    android:hint="e.g. A"
-                    android:maxLength="1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="Z-Index (0-100)" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <Button
-                        android:id="@+id/btnZIndexMinus"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="48dp"
-                        android:layout_height="wrap_content"
-                        android:text="-" />
-
-                    <EditText
-                        android:id="@+id/editZIndex"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:inputType="number"
-                        android:text="0" />
-
-                    <Button
-                        android:id="@+id/btnZIndexPlus"
-                        style="?attr/materialButtonOutlinedStyle"
-                        android:layout_width="48dp"
-                        android:layout_height="wrap_content"
-                        android:text="+" />
-                </LinearLayout>
-
-                <Button
-                    android:id="@+id/btnSaveControl"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
-                    android:text="Save Block" />
-
-                <Button
-                    android:id="@+id/btnDeleteControl"
-                    style="?attr/materialButtonOutlinedStyle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Delete Block"
-                    android:textColor="?attr/colorError"
-                    app:strokeColor="?attr/colorError" />
-
-            </LinearLayout>
-        </ScrollView>
-    </LinearLayout>
+        app:layout_constraintHeight_percent="0.5" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

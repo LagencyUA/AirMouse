@@ -162,6 +162,29 @@
                 android:text="CONTROL SCREEN"
                 android:textColor="?attr/colorPrimary" />
 
+            <TextView
+                android:id="@+id/txtGap"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Space between widgets: 3 dp"
+                android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+                android:textColor="?attr/colorOnSurface" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/sliderGap"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:stepSize="1"
+                android:valueFrom="0"
+                android:valueTo="8" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchSwipe"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Swipe to switch layouts (3 fingers, or 2 outside the touchpad)" />
+
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/switchKeepOn"
                 android:layout_width="match_parent"

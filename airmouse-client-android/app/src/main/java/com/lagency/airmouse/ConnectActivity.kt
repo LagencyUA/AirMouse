@@ -45,6 +45,9 @@ class ConnectActivity : AppCompatActivity() {
             } else false
         }
         binding.btnScan.setOnClickListener { scan() }
+        binding.btnOfflineLayouts.setOnClickListener {
+            startActivity(ControlActivity.intent(this, offline = true))
+        }
         binding.btnConnectSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
 
         // Most of the time the IP is already known: go straight to the PIN.
@@ -153,7 +156,7 @@ class ConnectActivity : AppCompatActivity() {
                         settingsManager.serverPort = port
                         binding.pinInput.setText("")
                         setStatus("Connected")
-                        startActivity(Intent(this@ConnectActivity, ControlActivity::class.java))
+                        startActivity(ControlActivity.intent(this@ConnectActivity, offline = false))
                     } else {
                         setStatus("Could not connect: ${response.Message}")
                         networkService.disconnect()
