@@ -1,95 +1,97 @@
-﻿using AirMouse_Host.models;
+using AirMouse_Host.input;
+using AirMouse_Host.models;
 using Microsoft.VisualBasic;
-using System;
-using System.Collections.Generic;
+using Microsoft.Win32;
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 
 namespace AirMouse_Host
 {
     public class TrayApp : ApplicationContext
     {
-        NotifyIcon tray;
-        private TcpServer server;
-        private AuthManager auth;
-        private ContextMenuStrip menu;
-        private AppSettings Settings;
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValueName = "AirMouseHost";
+
+        private readonly NotifyIcon tray;
+        private TcpServer server = null!;
+        private readonly AuthManager auth;
+        private ContextMenuStrip menu = null!;
+        private readonly AppSettings Settings;
 
         // Dynamic elements
-        private ToolStripLabel currDevLabel;
-        private ToolStripLabel pinLabel;
-        private ToolStripMenuItem settingsSubMenu;
-        private ToolStripMenuItem togglePinButton;
-        private ToolStripMenuItem disconnectClientButton;
-        private ToolStripLabel currLocalIP;
-        private ToolStripLabel currLocalPort;
-        private ToolStripMenuItem changePortButton;
+        private ToolStripLabel currDevLabel = null!;
+        private ToolStripMenuItem pinItem = null!;
+        private ToolStripMenuItem settingsSubMenu = null!;
+        private ToolStripMenuItem togglePinButton = null!;
+        private ToolStripMenuItem disconnectClientButton = null!;
+        private ToolStripMenuItem ipItem = null!;
+        private ToolStripLabel currLocalPort = null!;
+        private ToolStripMenuItem changePortButton = null!;
+        private ToolStripMenuItem smoothingMenu = null!;
+        private ToolStripMenuItem startupItem = null!;
 
         public TrayApp()
         {
-            // Create basic Tray app
-            tray = new NotifyIcon();
-            tray.Icon = SystemIcons.Application; // Change later on
-            tray.Visible = true;
-            tray.Text = "AirMouse Host";
+            tray = new NotifyIcon
+            {
+                Icon = TrayIcons.Get(false),
+                Visible = true,
+                Text = "AirMouse Host"
+            };
+
             Settings = SettingsManager.Load();
             auth = new AuthManager(Settings);
 
             BuildSettingsMenu();
             LaunchTcpServer();
-
         }
+
         private void LaunchTcpServer()
         {
             server = new TcpServer(Settings, auth);
-            server.OnStatusChanged += status =>
-            {
-                UpdateStatus(status);
-            };
+            server.OnStatusChanged += status => UpdateStatus(status);
 
+            var current = server;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await server.StartAsync();
+                    await current.StartAsync();
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"Server down: {ex.Message}");
+                    MessageBox.Show($"Server down: {ex.Message}", "AirMouse Host");
                 }
             });
-
         }
+
         private void BuildSettingsMenu()
         {
             menu = new ContextMenuStrip();
-            // App name and version
-            var appName = new ToolStripLabel("AirMouse v1.0.0");
-            menu.Items.Add(appName);
+
+            menu.Items.Add(new ToolStripLabel("AirMouse Host v1.1"));
             menu.Items.Add(new ToolStripSeparator());
 
-            // Local IP and Port
-            currLocalIP = new ToolStripLabel($"Local IP: {GetLocalIpAddress()}");
+            // Local IP and Port (click to copy)
+            ipItem = new ToolStripMenuItem($"IP: {GetLocalIpAddress()}  (click to copy)", null, (s, e) => CopyToClipboard(GetLocalIpAddress()));
             currLocalPort = new ToolStripLabel($"Port: {Settings.Port}");
-            menu.Items.Add(currLocalIP);
+            menu.Items.Add(ipItem);
             menu.Items.Add(currLocalPort);
             menu.Items.Add(new ToolStripSeparator());
 
             // Session PIN and connection status
-            pinLabel = new ToolStripLabel($"Session PIN: {auth.CurrentPin}");
-            menu.Items.Add(pinLabel);
+            pinItem = new ToolStripMenuItem($"PIN: {auth.CurrentPin}  (click to copy)", null, (s, e) => CopyToClipboard(auth.CurrentPin));
+            menu.Items.Add(pinItem);
 
             currDevLabel = new ToolStripLabel("No device is connected");
             menu.Items.Add(currDevLabel);
 
-            disconnectClientButton = new ToolStripMenuItem("Disconnect Device", null, KickClient_Click);
-            disconnectClientButton.Enabled = false;
+            disconnectClientButton = new ToolStripMenuItem("Disconnect Device", null, KickClient_Click) { Enabled = false };
             menu.Items.Add(disconnectClientButton);
 
             menu.Items.Add(new ToolStripSeparator());
 
-            // Settings submenu and Exit
+            // Settings
             settingsSubMenu = new ToolStripMenuItem("Settings");
 
             togglePinButton = new ToolStripMenuItem();
@@ -97,8 +99,27 @@ namespace AirMouse_Host
 
             changePortButton = new ToolStripMenuItem("Change Port", null, changePort);
 
+            smoothingMenu = new ToolStripMenuItem("Cursor smoothing");
+            foreach (var profile in SmoothingProfile.All)
+            {
+                var p = profile;
+                var item = new ToolStripMenuItem(p.Title) { Tag = p.Key, CheckOnClick = false };
+                item.Click += (s, e) => SetSmoothing(p);
+                smoothingMenu.DropDownItems.Add(item);
+            }
+            RefreshSmoothingChecks();
+
+            startupItem = new ToolStripMenuItem("Start with Windows") { Checked = IsStartupEnabled() };
+            startupItem.Click += (s, e) =>
+            {
+                SetStartup(!startupItem.Checked);
+                startupItem.Checked = IsStartupEnabled();
+            };
+
             settingsSubMenu.DropDownItems.Add(togglePinButton);
             settingsSubMenu.DropDownItems.Add(changePortButton);
+            settingsSubMenu.DropDownItems.Add(smoothingMenu);
+            settingsSubMenu.DropDownItems.Add(startupItem);
             UpdatePinButtonText();
 
             menu.Items.Add(settingsSubMenu);
@@ -107,38 +128,59 @@ namespace AirMouse_Host
             tray.ContextMenuStrip = menu;
         }
 
+        private void SetSmoothing(SmoothingProfile profile)
+        {
+            Settings.SmoothingProfile = profile.Key;
+            SettingsManager.Save(Settings);
+            server.SetSmoothing(profile);
+            RefreshSmoothingChecks();
+        }
+
+        private void RefreshSmoothingChecks()
+        {
+            foreach (ToolStripMenuItem item in smoothingMenu.DropDownItems)
+                item.Checked = string.Equals(item.Tag as string, SmoothingProfile.FromKey(Settings.SmoothingProfile).Key, StringComparison.Ordinal);
+        }
+
         private void UpdateStatus(string status)
         {
             if (menu.InvokeRequired)
             {
-                menu.Invoke(new Action(() => UpdateStatus(status)));
+                menu.BeginInvoke(new Action(() => UpdateStatus(status)));
                 return;
             }
 
-            currDevLabel.Text = status;
             bool isConnected = server.CurrentSession != null;
 
+            currDevLabel.Text = isConnected ? $"Connected: {status}" : status;
             disconnectClientButton.Enabled = isConnected;
+            tray.Icon = TrayIcons.Get(isConnected);
+            tray.Text = isConnected ? Truncate($"AirMouse - {status}", 63) : "AirMouse Host - waiting";
 
             if (!isConnected)
             {
                 auth.RefreshPin();
-                pinLabel.Text = $"Session PIN: {auth.CurrentPin}";
+                pinItem.Text = $"PIN: {auth.CurrentPin}  (click to copy)";
             }
-            currLocalIP.Text = $"Local IP: {GetLocalIpAddress()}";
 
+            ipItem.Text = $"IP: {GetLocalIpAddress()}  (click to copy)";
         }
 
-        private void TogglePinMode_Click(object sender, EventArgs e)
+        private static string Truncate(string s, int max) => s.Length <= max ? s : s.Substring(0, max);
+
+        private static void CopyToClipboard(string text)
+        {
+            try { Clipboard.SetText(text); } catch { }
+        }
+
+        private void TogglePinMode_Click(object? sender, EventArgs e)
         {
             if (!auth.Settings.UseStaticPin)
             {
-                string input = PromptInput("Enter Static PIN", "Please enter your permanent PIN code:", auth.Settings.StaticPin);
+                string? input = PromptInput("Enter Static PIN", "Please enter your permanent PIN code:", auth.Settings.StaticPin);
 
                 if (!string.IsNullOrWhiteSpace(input))
-                {
                     auth.ToggleStaticPin(true, input.Trim());
-                }
             }
             else
             {
@@ -147,33 +189,29 @@ namespace AirMouse_Host
 
             UpdatePinButtonText();
         }
+
         private void UpdatePinButtonText()
         {
-            if (auth.Settings.UseStaticPin)
-            {
-                togglePinButton.Text = "Switch to Dynamic PIN";
-            }
-            else
-            {
-                togglePinButton.Text = "Set Static PIN...";
-            }
-
-            pinLabel.Text = $"Session PIN: {auth.CurrentPin}";
+            togglePinButton.Text = auth.Settings.UseStaticPin ? "Switch to Dynamic PIN" : "Set Static PIN...";
+            pinItem.Text = $"PIN: {auth.CurrentPin}  (click to copy)";
         }
-        private string PromptInput(string title, string promptText, string defaultValue)
+
+        private static string? PromptInput(string title, string promptText, string defaultValue)
         {
             string input = Interaction.InputBox(promptText, title, defaultValue);
             return string.IsNullOrEmpty(input) ? null : input;
         }
-        private void KickClient_Click(object sender, EventArgs e)
+
+        private void KickClient_Click(object? sender, EventArgs e)
         {
             server.DisconnectFromHost("Forcefully disconnected by host");
         }
 
-        public void Exit(object sender, EventArgs e)
+        public void Exit(object? sender, EventArgs e)
         {
             tray.Visible = false;
-            server.DisconnectFromHost(); // Ensure we close all connections and stop the server
+            server.Stop(); // closes the session, TCP + UDP sockets and the motion thread
+            tray.Dispose();
             Application.Exit();
         }
 
@@ -181,15 +219,11 @@ namespace AirMouse_Host
         {
             try
             {
-                using (Socket socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0))
-                {
-                    socket.Connect("8.8.8.8", 65530);
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+                socket.Connect("8.8.8.8", 65530);
 
-                    if (socket.LocalEndPoint is IPEndPoint endPoint)
-                    {
-                        return endPoint.Address.ToString();
-                    }
-                }
+                if (socket.LocalEndPoint is IPEndPoint endPoint)
+                    return endPoint.Address.ToString();
             }
             catch
             {
@@ -199,26 +233,58 @@ namespace AirMouse_Host
             return "127.0.0.1";
         }
 
-        public void changePort(object sender, EventArgs e)
+        public void changePort(object? sender, EventArgs e)
         {
-            string input = PromptInput("Change Port", "Enter new port number (1-65535):", Settings.Port.ToString());
-            if (int.TryParse(input, out int newPort) && newPort >= 1 && newPort <= 65535)
+            string? input = PromptInput("Change Port", "Enter new port number (1024-65535):", Settings.Port.ToString());
+            if (int.TryParse(input, out int newPort) && newPort >= 1024 && newPort <= 65535)
             {
-                server?.Stop();
+                server.Stop();
 
                 Settings.Port = newPort;
                 SettingsManager.Save(Settings);
-                
+
                 LaunchTcpServer();
 
                 currLocalPort.Text = $"Port: {Settings.Port}";
-                currLocalIP.Text = $"Local IP: {GetLocalIpAddress()}";
+                ipItem.Text = $"IP: {GetLocalIpAddress()}  (click to copy)";
             }
             else
             {
-                MessageBox.Show("Invalid port number. Please enter a value between 1 and 65535.");
+                MessageBox.Show("Invalid port number. Please enter a value between 1024 and 65535.");
             }
+        }
 
+        // ---------- start with Windows ----------
+
+        private static bool IsStartupEnabled()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false);
+                return key?.GetValue(RunValueName) != null;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void SetStartup(bool enable)
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true);
+                if (key == null) return;
+
+                if (enable)
+                    key.SetValue(RunValueName, $"\"{Application.ExecutablePath}\"");
+                else
+                    key.DeleteValue(RunValueName, false);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not change startup setting: {ex.Message}");
+            }
         }
     }
 }
