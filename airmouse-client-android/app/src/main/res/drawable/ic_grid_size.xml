@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Custom outline icon set: 24dp grid, 2dp round strokes, tinted by the theme -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="?attr/colorOnSurface"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5.5,3.5 H18.5 Q20.5,3.5 20.5,5.5 V18.5 Q20.5,20.5 18.5,20.5 H5.5 Q3.5,20.5 3.5,18.5 V5.5 Q3.5,3.5 5.5,3.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9.2,3.5 V20.5 M14.8,3.5 V20.5 M3.5,9.2 H20.5 M3.5,14.8 H20.5" />
+</vector>
