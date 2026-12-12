@@ -71,6 +71,16 @@ class SettingsManager(context: Context) {
         get() = prefs.getInt(KEY_ACCEL, 0)
         set(value) = prefs.edit().putInt(KEY_ACCEL, value).apply()
 
+    /** Space between widgets in dp (0..8). */
+    var widgetGap: Int
+        get() = prefs.getInt(KEY_WIDGET_GAP, 3)
+        set(value) = prefs.edit().putInt(KEY_WIDGET_GAP, value.coerceIn(0, 8)).apply()
+
+    /** Two/three finger swipe switches layouts. */
+    var swipeLayouts: Boolean
+        get() = prefs.getBoolean(KEY_SWIPE_LAYOUTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_SWIPE_LAYOUTS, value).apply()
+
     /** Bumped whenever the look changes so open screens know to recreate themselves. */
     var themeVersion: Int
         get() = prefs.getInt(KEY_THEME_VERSION, 0)
@@ -93,5 +103,7 @@ class SettingsManager(context: Context) {
         private const val KEY_NATURAL_SCROLL = "natural_scroll"
         private const val KEY_ACCEL = "acceleration"
         private const val KEY_THEME_VERSION = "theme_version"
+        private const val KEY_WIDGET_GAP = "widget_gap"
+        private const val KEY_SWIPE_LAYOUTS = "swipe_layouts"
     }
 }
