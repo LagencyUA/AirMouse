@@ -1,19 +1,30 @@
 package com.lagency.airmouse.ui
 
-import com.google.gson.Gson
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.KeyPayload
 import com.lagency.airmouse.models.MousePayload
+import com.lagency.airmouse.util.Json
 
+/**
+ * Press/release handling for BUTTON controls including sticky modifiers.
+ *
+ * Differences to the previous version: modifiers are tracked by control id (the old code kept mutable data
+ * classes in a hash set, so editing a control could silently break the lookup) and the key name of a modifier
+ * is parsed once when it is toggled, not on every key press.
+ */
 class KeyHandler(
-    private val onControlClick: (ControlElement) -> Unit,
-    private val onActivationChanged: (ControlElement, Boolean) -> Unit
+    private val send: (action: String, payload: String) -> Unit,
+    private val onActivationChanged: (controlId: String, activated: Boolean) -> Unit,
+    private val onModifiersChanged: (anyActive: Boolean) -> Unit = {}
 ) {
-    private val gson = Gson()
-    private val activeModifiers = mutableSetOf<ControlElement>()
+    private val gson = Json.gson
+
+    /** control id -> key name (CTRL, SHIFT, ...), in activation order */
+    private val activeModifiers = LinkedHashMap<String, String>()
+    private val keyCache = HashMap<String, KeyPayload?>()
 
     companion object {
-        private val ALLOWED_FOR_MODIFIERS = (('a'..'z') + ('A'..'Z') + 
+        private val ALLOWED_FOR_MODIFIERS = (('a'..'z') + ('A'..'Z') +
             listOf(' ', ';', ':', '\'', '"', '[', ']', '{', '}', ',', '.', '<', '>', '/', '?', '\\', '|', '`', '~', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '-', '_', '=', '+')
         ).map { it.toString() }.toSet()
 
@@ -24,66 +35,65 @@ class KeyHandler(
         }
     }
 
-    fun getActiveModifierKeys(): List<String> {
-        return activeModifiers.mapNotNull {
-            try {
-                gson.fromJson(it.payload, KeyPayload::class.java).Key
-            } catch (e: Exception) { null }
-        }
-    }
+    fun getActiveModifierKeys(): List<String> = activeModifiers.values.toList()
+
+    fun hasActiveModifiers(): Boolean = activeModifiers.isNotEmpty()
+
+    /** Call when the layout changes (controls were re-created, cached payloads may be stale). */
+    fun invalidate() = keyCache.clear()
 
     fun resetModifiers() {
-        val modifiersToClear = activeModifiers.toList()
+        if (activeModifiers.isEmpty()) return
+        val ids = activeModifiers.keys.toList()
         activeModifiers.clear()
-        modifiersToClear.forEach { onActivationChanged(it, false) }
+        ids.forEach { onActivationChanged(it, false) }
+        onModifiersChanged(false)
     }
+
+    private fun keyPayload(control: ControlElement): KeyPayload? =
+        keyCache.getOrPut(control.id) {
+            try { gson.fromJson(control.payload, KeyPayload::class.java) } catch (e: Exception) { null }
+        }
 
     fun handleTouch(control: ControlElement, state: String) {
         if (control.isModifier) {
-            if (state == "down") {
-                if (activeModifiers.contains(control)) {
-                    activeModifiers.remove(control)
-                    onActivationChanged(control, false)
-                } else {
-                    activeModifiers.add(control)
-                    onActivationChanged(control, true)
-                }
-            }
+            if (state == "down") toggleModifier(control)
             return
         }
 
-        // For non-modifiers, if it's a key_press and we have active modifiers
-        if (control.action == "key_press" && activeModifiers.isNotEmpty()) {
-            if (state == "down") {
-                val payloadObj = gson.fromJson(control.payload, KeyPayload::class.java)
-                val key = payloadObj.Key ?: ""
-                
-                if (!isModifierAllowedForKey(key)) {
-                    // Ignore if modifiers are active but key is not allowed (e.g. emoji or non-latin if we strictly follow the user request)
-                    return
-                }
-
-                // Send sequence: modifiers + this key
-                val sequence = getActiveModifierKeys() + key
-
-                val newPayload = KeyPayload(Keys = sequence, State = "press")
-                val tempControl = control.copy(action = "key_combo", payload = gson.toJson(newPayload))
-                onControlClick(tempControl)
+        when (control.action) {
+            "key_press" -> handleKey(control, state)
+            "mouse_button" -> {
+                val p = try { gson.fromJson(control.payload, MousePayload::class.java) } catch (e: Exception) { null }
+                if (p != null) send("mouse_button", gson.toJson(p.copy(State = if (state == "down") "down" else "up")))
             }
+            else -> if (control.action.isNotEmpty()) send(control.action, control.payload)
+        }
+    }
+
+    private fun toggleModifier(control: ControlElement) {
+        if (activeModifiers.remove(control.id) != null) {
+            onActivationChanged(control.id, false)
         } else {
-            // Normal handling with states
-            val newPayload = if (control.action == "key_press") {
-                val p = gson.fromJson(control.payload, KeyPayload::class.java)
-                gson.toJson(p.copy(State = state))
-            } else if (control.action == "mouse_button") {
-                val p = gson.fromJson(control.payload, MousePayload::class.java)
-                gson.toJson(p.copy(State = if (state == "down") "down" else "up"))
-            } else {
-                control.payload
-            }
+            val key = keyPayload(control)?.Key ?: return
+            activeModifiers[control.id] = key
+            onActivationChanged(control.id, true)
+        }
+        onModifiersChanged(activeModifiers.isNotEmpty())
+    }
 
-            val tempControl = control.copy(payload = newPayload)
-            onControlClick(tempControl)
+    private fun handleKey(control: ControlElement, state: String) {
+        val payload = keyPayload(control) ?: return
+        val key = payload.Key ?: ""
+
+        if (activeModifiers.isNotEmpty()) {
+            if (state != "down") return
+            // Modifiers + this key as one combo. Keys that cannot be part of a combo are ignored.
+            if (!isModifierAllowedForKey(key)) return
+            val combo = KeyPayload(Keys = getActiveModifierKeys() + key, State = "press")
+            send("key_combo", gson.toJson(combo))
+        } else {
+            send("key_press", gson.toJson(payload.copy(State = state)))
         }
     }
 }

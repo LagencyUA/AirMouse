@@ -198,7 +198,7 @@ class ControlEditManager(
             val control = currentControl ?: return@setOnClickListener
             androidx.appcompat.app.AlertDialog.Builder(binding.root.context)
                 .setTitle("Delete Control")
-                .setMessage("Are you sure you want to delete '${control.getDisplayName(gson)}'?")
+                .setMessage("Are you sure you want to delete '${control.displayName()}'?")
                 .setPositiveButton("Delete") { _, _ ->
                     onDelete(control)
                     hidePanel()
@@ -240,7 +240,7 @@ class ControlEditManager(
         }
         val originalName = tempControl.name
         tempControl.name = "" // Force auto-name for hint
-        binding.editControlName.hint = tempControl.getDisplayName(gson)
+        binding.editControlName.hint = tempControl.displayName()
         tempControl.name = originalName
     }
 

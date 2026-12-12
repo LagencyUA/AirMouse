@@ -1,6 +1,6 @@
 package com.lagency.airmouse.models
 
-import com.google.gson.Gson
+import com.lagency.airmouse.util.Json
 
 enum class ControlType {
     BUTTON,
@@ -13,10 +13,33 @@ enum class ControlType {
 
 data class LayoutData(
     var name: String,
-    val gridWidth: Int = 12,
-    val gridHeight: Int = 20,
+    var gridWidth: Int = DEFAULT_COLUMNS,
+    var gridHeight: Int = DEFAULT_ROWS,
     val controls: MutableList<ControlElement> = mutableListOf()
-)
+) {
+    /**
+     * Change the grid size. Controls that no longer fit are moved/shrunk so nothing ends up off-screen.
+     */
+    fun resizeGrid(columns: Int, rows: Int) {
+        gridWidth = columns.coerceIn(MIN_COLUMNS, MAX_COLUMNS)
+        gridHeight = rows.coerceIn(MIN_ROWS, MAX_ROWS)
+        controls.forEach { c ->
+            c.width = c.width.coerceIn(1, gridWidth)
+            c.height = c.height.coerceIn(1, gridHeight)
+            c.x = c.x.coerceIn(0, gridWidth - c.width)
+            c.y = c.y.coerceIn(0, gridHeight - c.height)
+        }
+    }
+
+    companion object {
+        const val DEFAULT_COLUMNS = 12
+        const val DEFAULT_ROWS = 20
+        const val MIN_COLUMNS = 4
+        const val MAX_COLUMNS = 30
+        const val MIN_ROWS = 4
+        const val MAX_ROWS = 40
+    }
+}
 
 data class ControlElement(
     val id: String,
@@ -33,9 +56,9 @@ data class ControlElement(
     var sensitivity: Float = 1.0f,
     var scrollSensitivity: Float = 1.0f
 ) {
-    fun getDisplayName(gson: Gson): String {
+    fun displayName(): String {
         if (name.isNotEmpty()) return name
-        
+        val gson = Json.gson
         return when (type) {
             ControlType.MOUSE_PAD -> "Touchpad"
             ControlType.KEYBOARD -> "Keyboard"

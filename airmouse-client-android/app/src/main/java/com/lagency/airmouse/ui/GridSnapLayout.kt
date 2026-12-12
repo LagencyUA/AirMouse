@@ -95,11 +95,18 @@ class GridSnapLayout @JvmOverloads constructor(
     }
     private val keyHandler by lazy {
         KeyHandler(
-            onControlClick = { control -> onControlClickWrapper?.invoke(control) },
-            onActivationChanged = { control, activated ->
-                findViewWithTag<View>(control)?.isActivated = activated
-            }
+            send = { action, payload -> inputSink?.post(action, payload) },
+            onActivationChanged = { id, activated -> findControlView(id)?.isActivated = activated },
+            onModifiersChanged = { any -> keyboardHandler.onModifiersChanged(any) }
         )
+    }
+
+    private fun findControlView(id: String): View? {
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if ((child.tag as? ControlElement)?.id == id) return child
+        }
+        return null
     }
 
     private val keyboardHandler by lazy {
@@ -133,13 +140,14 @@ class GridSnapLayout @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        keyboardHandler.attachToView(this)
+        keyboardHandler.attachTo(this)
     }
 
     fun getSelectedControl(): ControlElement? = selectedChild?.tag as? ControlElement
 
     fun setLayout(data: LayoutData, onControlClick: (ControlElement) -> Unit) {
         keyboardHandler.hideKeyboard()
+        keyHandler.invalidate()
         val prevSelectedId = (selectedChild?.tag as? ControlElement)?.id
         this.layoutData = data
         this.onControlClickWrapper = onControlClick
@@ -180,11 +188,11 @@ class GridSnapLayout @JvmOverloads constructor(
         selectedChild = null
         
         // Re-attach keyboard handler's hidden field after clearing
-        keyboardHandler.attachToView(this)
+        keyboardHandler.attachTo(this)
         
         data.controls.sortedBy { it.zIndex }.forEach { control ->
             val button = Button(context).apply {
-                text = control.getDisplayName(gson)
+                text = control.displayName()
                 isAllCaps = false
                 elevation = (control.zIndex * 2f) * resources.displayMetrics.density
                 ControlStyle.style(this, control.type == ControlType.MOUSE_PAD)

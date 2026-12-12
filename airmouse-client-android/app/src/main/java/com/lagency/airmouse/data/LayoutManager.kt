@@ -1,19 +1,20 @@
 package com.lagency.airmouse.data
 
 import android.content.Context
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.ControlType
 import com.lagency.airmouse.models.KeyPayload
 import com.lagency.airmouse.models.LayoutData
 import com.lagency.airmouse.models.MousePayload
+import com.lagency.airmouse.util.Json
 import java.io.File
 
 class LayoutManager private constructor(context: Context) {
-    private val gson = Gson()
+    private val gson = Json.gson
     private val storageFile = File(context.applicationContext.filesDir, "layouts_v2.json")
     private var allLayouts: MutableList<LayoutData> = mutableListOf()
+    private val listType = object : TypeToken<List<LayoutData>>() {}.type
 
     companion object {
         @Volatile
@@ -34,29 +35,38 @@ class LayoutManager private constructor(context: Context) {
     }
 
     private fun loadFromStorage() {
-        if (storageFile.exists()) {
-            try {
-                val json = storageFile.readText()
-                val type = object : TypeToken<List<LayoutData>>() {}.type
-                val loaded: List<LayoutData>? = gson.fromJson(json, type)
-                if (loaded != null) {
-                    allLayouts = loaded.toMutableList()
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        if (!storageFile.exists()) return
+        try {
+            val loaded: List<LayoutData>? = gson.fromJson(storageFile.readText(), listType)
+            if (loaded != null) allLayouts = sanitize(loaded)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            // Do not silently overwrite a file we could not read: keep a copy next to it.
+            try { storageFile.copyTo(File(storageFile.parentFile, "layouts_v2.corrupt.json"), overwrite = true) } catch (_: Exception) {}
         }
     }
 
+    /** Write to a temp file and rename, so a crash while saving cannot leave a half written layouts file. */
     private fun saveToStorage() {
         try {
-            val json = gson.toJson(allLayouts)
-            storageFile.writeText(json)
+            val tmp = File(storageFile.parentFile, "layouts_v2.json.tmp")
+            tmp.writeText(gson.toJson(allLayouts))
+            if (!tmp.renameTo(storageFile)) {
+                storageFile.writeText(tmp.readText())
+                tmp.delete()
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
+    /** Imported / old files may contain impossible grid sizes or controls outside the grid. */
+    private fun sanitize(list: List<LayoutData>): MutableList<LayoutData> {
+        list.forEach { it.resizeGrid(it.gridWidth, it.gridHeight) }
+        return list.toMutableList()
+    }
+
+    @Synchronized
     fun saveLayout(layout: LayoutData) {
         // Save a deep copy so the UI doesn't keep modifying the instance stored in the list
         val json = gson.toJson(layout)
@@ -71,6 +81,7 @@ class LayoutManager private constructor(context: Context) {
         saveToStorage()
     }
 
+    @Synchronized
     fun loadLayout(name: String): LayoutData? {
         val original = allLayouts.find { it.name == name } ?: return null
         // Return a deep copy so editing doesn't affect the master list until saved
@@ -78,11 +89,13 @@ class LayoutManager private constructor(context: Context) {
         return gson.fromJson(json, LayoutData::class.java)
     }
 
+    @Synchronized
     fun deleteLayout(name: String) {
         allLayouts.removeAll { it.name == name }
         saveToStorage()
     }
 
+    @Synchronized
     fun renameLayout(oldName: String, newName: String): Boolean {
         if (allLayouts.any { it.name == newName }) return false
         val index = allLayouts.indexOfFirst { it.name == oldName }
@@ -95,20 +108,23 @@ class LayoutManager private constructor(context: Context) {
         return false
     }
 
-    fun getAllLayoutNames(): List<String> {
-        return allLayouts.map { it.name }.sorted()
-    }
+    /** Layout names in the user's order (creation order; the swipe gesture follows the same order). */
+    @Synchronized
+    fun getAllLayoutNames(): List<String> = allLayouts.map { it.name }
 
+    fun hasLayout(name: String): Boolean = allLayouts.any { it.name == name }
+
+    @Synchronized
     fun getExportJson(): String {
         return gson.toJson(allLayouts)
     }
 
+    @Synchronized
     fun importFromJson(json: String): Boolean {
         return try {
-            val type = object : TypeToken<List<LayoutData>>() {}.type
-            val imported: List<LayoutData>? = gson.fromJson(json, type)
+            val imported: List<LayoutData>? = gson.fromJson(json, listType)
             if (imported != null && imported.isNotEmpty()) {
-                allLayouts = imported.toMutableList()
+                allLayouts = sanitize(imported)
                 saveToStorage()
                 true
             } else false
@@ -118,6 +134,7 @@ class LayoutManager private constructor(context: Context) {
         }
     }
 
+    @Synchronized
     fun restoreDefaults() {
         allLayouts.clear()
         createDefaultLayouts()
