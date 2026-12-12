@@ -11,6 +11,9 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.Button
 import com.google.gson.Gson
+import android.view.HapticFeedbackConstants
+import com.lagency.airmouse.data.SettingsManager
+import com.lagency.airmouse.network.InputSink
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.ControlType
 import com.lagency.airmouse.models.LayoutData
@@ -35,8 +38,8 @@ class GridSnapLayout @JvmOverloads constructor(
         }
 
     private val gridPaint = Paint().apply {
-        color = Color.GRAY
-        alpha = 40
+        color = ThemeManager.color(context, com.google.android.material.R.attr.colorOutline, Color.GRAY)
+        alpha = 60
         style = Paint.Style.STROKE
         strokeWidth = 1f
     }
@@ -48,7 +51,7 @@ class GridSnapLayout @JvmOverloads constructor(
     }
 
     private val handlePaint = Paint().apply {
-        color = Color.BLUE
+        color = ThemeManager.color(context, androidx.appcompat.R.attr.colorPrimary, Color.BLUE)
         style = Paint.Style.FILL
         isAntiAlias = true
     }
@@ -69,28 +72,24 @@ class GridSnapLayout @JvmOverloads constructor(
     private var tempW: Float = 0f
     private var tempH: Float = 0f
 
+    /** Where motion and discrete input go. Set by the activity. */
+    var inputSink: InputSink? = null
+    private val settings = SettingsManager(context)
+
     private var gyroDownTime = 0L
     private val gyroLongPressTimeout = 200L
 
-    private val mousePadHandler by lazy { MousePadHandler { onControlClick -> onControlClickWrapper?.invoke(onControlClick) } }
-    private val gyroMouseHandler by lazy { 
+    private val mousePadHandler by lazy { MousePadHandler({ inputSink }, settings) }
+    private val gyroMouseHandler by lazy {
         GyroMouseHandler(
             context = context,
+            sink = { inputSink },
             onActivationChanged = { activated ->
-                // Find and update the gyro button visual state
                 for (i in 0 until childCount) {
                     val child = getChildAt(i)
                     val control = child.tag as? ControlElement
-                    if (control?.type == ControlType.GYRO_MOUSE) {
-                        child.isActivated = activated
-                    }
+                    if (control?.type == ControlType.GYRO_MOUSE) child.isActivated = activated
                 }
-            },
-            onSendPacket = { action, payload ->
-                onControlClickWrapper?.invoke(ControlElement(
-                    id = "gyro_temp", name = "", x = 0, y = 0, width = 0, height = 0,
-                    action = action, payload = payload
-                ))
             }
         )
     }
@@ -108,7 +107,7 @@ class GridSnapLayout @JvmOverloads constructor(
             context = context,
             getActiveModifiers = { keyHandler.getActiveModifierKeys() },
             onSendPacket = { action, payload ->
-                onControlClickWrapper?.invoke(ControlElement(
+                inputSink?.post(action, payload) ?: onControlClickWrapper?.invoke(ControlElement(
                     id = "kb_temp", name = "", x = 0, y = 0, width = 0, height = 0,
                     action = action, payload = payload
                 ))
@@ -125,6 +124,11 @@ class GridSnapLayout @JvmOverloads constructor(
         MIDDLE_LEFT, MIDDLE_RIGHT, 
         BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT, 
         BODY 
+    }
+
+    override fun onDetachedFromWindow() {
+        gyroMouseHandler.stop()
+        super.onDetachedFromWindow()
     }
 
     override fun onAttachedToWindow() {
@@ -182,11 +186,8 @@ class GridSnapLayout @JvmOverloads constructor(
             val button = Button(context).apply {
                 text = control.getDisplayName(gson)
                 isAllCaps = false
-                alpha = 0.9f
-                elevation = (control.zIndex * 4f + 8f) * resources.displayMetrics.density
-                
-                // Set common background for all buttons
-                setBackgroundResource(com.lagency.airmouse.R.drawable.btn_modifier_selector)
+                elevation = (control.zIndex * 2f) * resources.displayMetrics.density
+                ControlStyle.style(this, control.type == ControlType.MOUSE_PAD)
                 
                 setOnClickListener { 
                     if (!isEditMode) {
@@ -202,7 +203,7 @@ class GridSnapLayout @JvmOverloads constructor(
                     if (isEditMode) return@setOnTouchListener false
                     
                     if (control.type == ControlType.MOUSE_PAD) {
-                        mousePadHandler.handleTouch(control, event)
+                        mousePadHandler.handleTouch(v, control, event)
                         return@setOnTouchListener true
                     }
 
@@ -217,6 +218,7 @@ class GridSnapLayout @JvmOverloads constructor(
                                 if (System.currentTimeMillis() - gyroDownTime >= gyroLongPressTimeout) {
                                     gyroMouseHandler.reset()
                                 } else {
+                                    gyroMouseHandler.setSensitivity(control.sensitivity)
                                     gyroMouseHandler.toggle()
                                 }
                                 gyroDownTime = 0
@@ -232,6 +234,7 @@ class GridSnapLayout @JvmOverloads constructor(
                     when (event.action) {
                         MotionEvent.ACTION_DOWN -> {
                             v.isPressed = true
+                            if (settings.haptics) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                             keyHandler.handleTouch(control, "down")
                         }
                         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -493,6 +496,11 @@ class GridSnapLayout @JvmOverloads constructor(
                 val left = paddingLeft + (control.x * cellWidth).toInt()
                 val top = paddingTop + (control.y * cellHeight).toInt()
                 child.layout(left, top, left + child.measuredWidth, top + child.measuredHeight)
+                if (control.type == ControlType.MOUSE_PAD && android.os.Build.VERSION.SDK_INT >= 29) {
+                    // stop edge swipes on the pad from triggering the system "back" gesture
+                    child.systemGestureExclusionRects =
+                        listOf(android.graphics.Rect(0, 0, child.measuredWidth, child.measuredHeight))
+                }
             } else {
                 // Layout other views at (0,0) with 1x1 size
                 child.layout(0, 0, child.measuredWidth, child.measuredHeight)

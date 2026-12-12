@@ -5,112 +5,76 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
-import com.google.gson.Gson
 import com.lagency.airmouse.models.ControlElement
-import com.lagency.airmouse.models.MousePayload
+import com.lagency.airmouse.network.InputSink
 
+/**
+ * Gyroscope pointer. Angular velocity is now integrated with the real time step between sensor events
+ * (rad/s * dt), so the feel no longer depends on how fast a particular phone's sensor reports.
+ */
 class GyroMouseHandler(
     private val context: Context,
-    private val onActivationChanged: (Boolean) -> Unit,
-    private val onSendPacket: (String, String) -> Unit
+    private val sink: () -> InputSink?,
+    private val onActivationChanged: (Boolean) -> Unit
 ) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-    private val gson = Gson()
-    
+    private val gyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+
     private var isEnabled = false
     private var sensitivity = 1.0f
-    
-    private var accumDX = 0f
-    private var accumDY = 0f
-    private val sendHandler = Handler(Looper.getMainLooper())
-    private val sendInterval = 8L
-    
-    private var lastTimestamp = 0L
+    private var lastTimestampNs = 0L
 
-    private val sendRunnable = object : Runnable {
-        override fun run() {
-            if (accumDX != 0f || accumDY != 0f) {
-                val dx = (accumDX * sensitivity * 50).toInt()
-                val dy = (accumDY * sensitivity * 50).toInt()
-                if (dx != 0 || dy != 0) {
-                    val payload = MousePayload(DX = dx, DY = dy)
-                    onSendPacket("mouse_move", gson.toJson(payload))
-                }
-                accumDX = 0f
-                accumDY = 0f
-            }
-            if (isEnabled) {
-                sendHandler.postDelayed(this, sendInterval)
-            }
-        }
-    }
+    /** Pixels per radian at sensitivity 1.0 (same overall gain the old fixed "*50 per 8 ms" produced at 50 Hz). */
+    private val pixelsPerRadian = 2500f
 
-    fun handleTouch(control: ControlElement, state: String) {
-        sensitivity = control.sensitivity
-        
-        if (state == "down") {
-            // Check for long press for reset is handled by the caller or we can do it here
-        } else if (state == "up") {
-            toggle()
-        }
+    fun setSensitivity(value: Float) {
+        sensitivity = value
     }
 
     fun toggle() {
-        if (isEnabled) {
-            stop()
-        } else {
-            start()
-        }
+        if (isEnabled) stop() else start()
     }
 
     fun reset() {
-        Toast.makeText(context, "Gyro Position Reset", Toast.LENGTH_SHORT).show()
-        accumDX = 0f
-        accumDY = 0f
+        Toast.makeText(context, "Gyro position reset", Toast.LENGTH_SHORT).show()
+        lastTimestampNs = 0L
     }
 
     private fun start() {
         if (isEnabled) return
+        if (gyroSensor == null) {
+            Toast.makeText(context, "No gyroscope on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
         isEnabled = true
+        lastTimestampNs = 0L
         onActivationChanged(true)
-        lastTimestamp = 0L
-        sensorManager.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME)
-        sendHandler.post(sendRunnable)
+        sensorManager.registerListener(this, gyroSensor, 5000) // ~200 Hz where available
     }
 
-    private fun stop() {
+    fun stop() {
         if (!isEnabled) return
         isEnabled = false
         onActivationChanged(false)
         sensorManager.unregisterListener(this)
-        sendHandler.removeCallbacks(sendRunnable)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (!isEnabled) return
-        if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-            if (lastTimestamp != 0L) {
-                // event.values[0] -> Rotation around X (Tilt screen Up/Down)
-                // event.values[1] -> Rotation around Y (Tilt towards long sides/volume buttons)
-                // event.values[2] -> Rotation around Z (Steering wheel motion)
+        if (!isEnabled || event.sensor.type != Sensor.TYPE_GYROSCOPE) return
 
-                // Vertical: Tilt screen up/down (X axis)
-                val dy = -event.values[0] 
-                
-                // Horizontal: "Steering wheel" motion (Z axis)
-                // Rotating the phone like a steering wheel moves the mouse horizontally
-                val dx = -event.values[2]
-                
-                accumDX += dx
-                accumDY += dy
-            }
-            lastTimestamp = event.timestamp
-        }
+        val last = lastTimestampNs
+        lastTimestampNs = event.timestamp
+        if (last == 0L) return
+
+        val dt = ((event.timestamp - last) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.1f)
+        // X axis: tilt up/down -> vertical; Z axis: steering-wheel motion -> horizontal
+        val dy = -event.values[0] * dt * pixelsPerRadian * sensitivity
+        val dx = -event.values[2] * dt * pixelsPerRadian * sensitivity
+
+        // SensorEvent.timestamp is on the elapsedRealtime clock, same timeline as touch samples
+        sink()?.sendMotion((event.timestamp / 1_000_000L).toInt(), dx, dy, 0f)
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
