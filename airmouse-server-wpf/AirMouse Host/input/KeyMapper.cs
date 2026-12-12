@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -10,7 +7,27 @@ namespace AirMouse_Host.input
     {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern short VkKeyScan(char ch);
-        private readonly Dictionary<string, ushort> map = new();
+
+        private readonly Dictionary<string, ushort> map = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<ushort> held = new();
+        private readonly object heldLock = new();
+
+        // Keys that must carry KEYEVENTF_EXTENDEDKEY, otherwise Windows treats the arrows / Home / End /
+        // Insert / Delete as their numpad twins whenever NumLock is on.
+        private static readonly HashSet<ushort> Extended = new()
+        {
+            0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, // PgUp PgDn End Home arrows
+            0x2C, 0x2D, 0x2E,                               // PrintScreen Insert Delete
+            0x5B, 0x5C,                                     // Win
+            0x90,                                           // NumLock
+            0xA3, 0xA5                                      // RCtrl RAlt
+        };
+
+        private static readonly HashSet<string> ModifierNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "SHIFT", "CTRL", "CONTROL", "ALT", "WIN", "RWIN", "LSHIFT", "RSHIFT", "LCTRL", "RCTRL", "LALT", "RALT"
+        };
+
         public KeyMapper()
         {
             InitializeStaticKeys();
@@ -20,88 +37,84 @@ namespace AirMouse_Host.input
 
         private void InitializeStaticKeys()
         {
-            // Common keys
-            map.Add("ENTER", 0x0D);
-            map.Add("ESC", 0x1B);
-            map.Add("SPACE", 0x20);
-            map.Add("TAB", 0x09);
-            map.Add("BACKSPACE", 0x08);
+            map["ENTER"] = 0x0D;
+            map["ESC"] = 0x1B;
+            map["SPACE"] = 0x20;
+            map["TAB"] = 0x09;
+            map["BACKSPACE"] = 0x08;
 
             // Modifier keys
-            map.Add("CTRL", 0x11);
-            map.Add("RCTRL", 0xA3);
-            map.Add("SHIFT", 0x10);
-            map.Add("RSHIFT", 0xA1);
-            map.Add("ALT", 0x12);
-            map.Add("RALT", 0xA5);
-            map.Add("WIN", 0x5B);
-            map.Add("CAPSLOCK", 0x14);
-            map.Add("NUMLOCK", 0x90);
+            map["CTRL"] = 0x11;
+            map["CONTROL"] = 0x11;
+            map["LCTRL"] = 0xA2;
+            map["RCTRL"] = 0xA3;
+            map["SHIFT"] = 0x10;
+            map["LSHIFT"] = 0xA0;
+            map["RSHIFT"] = 0xA1;
+            map["ALT"] = 0x12;
+            map["LALT"] = 0xA4;
+            map["RALT"] = 0xA5;
+            map["WIN"] = 0x5B;
+            map["RWIN"] = 0x5C;
+            map["CAPSLOCK"] = 0x14;
+            map["NUMLOCK"] = 0x90;
 
-            // Function keys
             for (int i = 1; i <= 12; i++)
-            {
-                map.Add($"F{i}", (ushort)(0x70 + i - 1));
-            }
+                map[$"F{i}"] = (ushort)(0x70 + i - 1);
 
-            // Arrow keys
-            map.Add("LEFT", 0x25);
-            map.Add("UP", 0x26);
-            map.Add("RIGHT", 0x27);
-            map.Add("DOWN", 0x28);
+            map["LEFT"] = 0x25;
+            map["UP"] = 0x26;
+            map["RIGHT"] = 0x27;
+            map["DOWN"] = 0x28;
 
-            // Other special keys
-            map.Add("PRINTSCREEN", 0x9A);
-            map.Add("SCROLLLOCK", 0x91);
-            map.Add("PAUSE", 0x13);
-            map.Add("INSERT", 0x2D);
-            map.Add("DELETE", 0x2E);
-            map.Add("HOME", 0x24);
-            map.Add("END", 0x23);
-            map.Add("PAGEUP", 0x21);
-            map.Add("PAGEDOWN", 0x22);
+            map["PRINTSCREEN"] = 0x2C; // was 0x9A (VK_ATTN) in the old table
+            map["SCROLLLOCK"] = 0x91;
+            map["PAUSE"] = 0x13;
+            map["INSERT"] = 0x2D;
+            map["DELETE"] = 0x2E;
+            map["HOME"] = 0x24;
+            map["END"] = 0x23;
+            map["PAGEUP"] = 0x21;
+            map["PAGEDOWN"] = 0x22;
 
-            // media keys
-            map.Add("VOLUME_MUTE", 0xAD);
-            map.Add("VOLUME_DOWN", 0xAE);
-            map.Add("VOLUME_UP", 0xAF);
-            map.Add("MEDIA_NEXT_TRACK", 0xB0);
-            map.Add("MEDIA_PREV_TRACK", 0xB1);
-            map.Add("MEDIA_STOP", 0xB2);
-            map.Add("MEDIA_PLAY_PAUSE", 0xB3);
-
+            map["VOLUME_MUTE"] = 0xAD;
+            map["VOLUME_DOWN"] = 0xAE;
+            map["VOLUME_UP"] = 0xAF;
+            map["MEDIA_NEXT_TRACK"] = 0xB0;
+            map["MEDIA_PREV_TRACK"] = 0xB1;
+            map["MEDIA_STOP"] = 0xB2;
+            map["MEDIA_PLAY_PAUSE"] = 0xB3;
         }
 
         private void InitializeNumericKeys()
         {
             for (int i = 0; i <= 9; i++)
-            {
-                map.Add(i.ToString(), (ushort)(0x30 + i));
-            }
+                map[i.ToString()] = (ushort)(0x30 + i);
         }
 
         private void InitializeStandardLatin()
         {
-            // A-Z мають коди від 0x41 до 0x5A
             for (char c = 'A'; c <= 'Z'; c++)
-            {
-                map.Add(c.ToString(), (ushort)c);
-            }
+                map[c.ToString()] = (ushort)c;
         }
+
+        // ---------- public API ----------
 
         public void Press(string key)
         {
+            var batch = new List<NativeInput.INPUT>(2);
             var vk = GetVkCode(key);
             if (vk != 0)
             {
-                Send(vk, false);
-                Send(vk, true);
+                batch.Add(Vk(vk, false));
+                batch.Add(Vk(vk, true));
             }
             else if (!string.IsNullOrEmpty(key) && key.Length == 1)
             {
-                SendUnicodeChar(key[0], false);
-                SendUnicodeChar(key[0], true);
+                batch.Add(Unicode(key[0], false));
+                batch.Add(Unicode(key[0], true));
             }
+            SendBatch(batch);
         }
 
         public void PressDown(string key)
@@ -109,11 +122,12 @@ namespace AirMouse_Host.input
             var vk = GetVkCode(key);
             if (vk != 0)
             {
-                Send(vk, false);
+                lock (heldLock) held.Add(vk);
+                SendBatch(new List<NativeInput.INPUT> { Vk(vk, false) });
             }
             else if (!string.IsNullOrEmpty(key) && key.Length == 1)
             {
-                SendUnicodeChar(key[0], false);
+                SendBatch(new List<NativeInput.INPUT> { Unicode(key[0], false) });
             }
         }
 
@@ -122,15 +136,16 @@ namespace AirMouse_Host.input
             var vk = GetVkCode(key);
             if (vk != 0)
             {
-                Send(vk, true);
+                lock (heldLock) held.Remove(vk);
+                SendBatch(new List<NativeInput.INPUT> { Vk(vk, true) });
             }
             else if (!string.IsNullOrEmpty(key) && key.Length == 1)
             {
-                SendUnicodeChar(key[0], true);
+                SendBatch(new List<NativeInput.INPUT> { Unicode(key[0], true) });
             }
         }
 
-        public void Combo(List<string> keys)
+        public void Combo(List<string>? keys)
         {
             if (keys == null || keys.Count == 0)
                 return;
@@ -144,118 +159,112 @@ namespace AirMouse_Host.input
                 if (vk == 0)
                     continue;
 
-                string up = key.ToUpperInvariant();
-                if (up == "SHIFT" || up == "CTRL" || up == "CONTROL" || up == "ALT" || up == "WIN" || up == "RWIN" || up == "LSHIFT" || up == "RSHIFT" || up == "LCTRL" || up == "RCTRL" || up == "LALT" || up == "RALT")
+                if (ModifierNames.Contains(key))
                     modifiers.Add(vk);
                 else
                     regular.Add(vk);
             }
 
-            // Press modifiers down
-            foreach (var m in modifiers)
-                Send(m, false);
-
-            // Press regular keys (down + up)
-            foreach (var r in regular)
-            {
-                Send(r, false);
-                Send(r, true);
-            }
-
-            // Release modifiers in reverse order
-            for (int i = modifiers.Count - 1; i >= 0; i--)
-                Send(modifiers[i], true);
+            // One atomic SendInput: modifiers down, keys down/up, modifiers up (reverse order).
+            var batch = new List<NativeInput.INPUT>(modifiers.Count * 2 + regular.Count * 2);
+            foreach (var m in modifiers) batch.Add(Vk(m, false));
+            foreach (var r in regular) { batch.Add(Vk(r, false)); batch.Add(Vk(r, true)); }
+            for (int i = modifiers.Count - 1; i >= 0; i--) batch.Add(Vk(modifiers[i], true));
+            SendBatch(batch);
         }
 
-        private void Send(ushort vk, bool keyUp)
+        /// <summary>Release every key the phone left held (link dropped while a modifier was down).</summary>
+        public void ReleaseAll()
         {
-            var input = new NativeInput.INPUT
+            ushort[] snapshot;
+            lock (heldLock)
             {
-                type = NativeInput.INPUT_KEYBOARD,
-                U = new NativeInput.INPUTUnion
-                {
-                    ki = new NativeInput.KEYBDINPUT
-                    {
-                        wVk = vk,
-                        dwFlags = keyUp ? NativeInput.KEYEVENTF_KEYUP : 0
-                    }
-                }
-            };
+                snapshot = held.ToArray();
+                held.Clear();
+            }
+            if (snapshot.Length == 0) return;
 
-            NativeInput.SendInput(
-                1,
-                new[] { input },
-                Marshal.SizeOf<NativeInput.INPUT>());
+            var batch = new List<NativeInput.INPUT>(snapshot.Length);
+            foreach (var vk in snapshot) batch.Add(Vk(vk, true));
+            SendBatch(batch);
         }
 
-        public ushort GetVkCode(string key)
+        public ushort GetVkCode(string? key)
         {
             if (string.IsNullOrEmpty(key)) return 0;
 
-            string upperKey = key.ToUpper();
-
-            if (map.TryGetValue(upperKey, out ushort staticCode))
-            {
+            if (map.TryGetValue(key, out ushort staticCode))
                 return staticCode;
-            }
 
             if (key.Length == 1)
             {
-                char character = key[0];
-                short scanResult = VkKeyScan(character);
-
+                short scanResult = VkKeyScan(key[0]);
                 byte vkCode = (byte)(scanResult & 0xFF);
                 if (vkCode != 0xFF)
-                {
                     return vkCode;
-                }
             }
 
             return 0; // Unknown key
         }
 
-        private void SendUnicodeChar(char c, bool keyUp) // Single char Unicide support
-        {
-            var input = new NativeInput.INPUT
-            {
-                type = NativeInput.INPUT_KEYBOARD,
-                U = new NativeInput.INPUTUnion
-                {
-                    ki = new NativeInput.KEYBDINPUT
-                    {
-                        wVk = 0,
-                        wScan = c,
-                        dwFlags = NativeInput.KEYEVENTF_UNICODE | (keyUp ? NativeInput.KEYEVENTF_KEYUP : 0)
-                    }
-                }
-            };
-
-            NativeInput.SendInput(
-                1,
-                new[] { input },
-                Marshal.SizeOf<NativeInput.INPUT>());
-        }
-
-
-        // For typing longer text with proper Unicode support
-        public void TypeText(string text)
+        /// <summary>Typed as Unicode, so any layout / language works. Sent in large atomic batches.</summary>
+        public void TypeText(string? text)
         {
             if (string.IsNullOrEmpty(text))
                 return;
 
-            foreach (var rune in text.EnumerateRunes())
+            var batch = new List<NativeInput.INPUT>(Math.Min(text.Length * 2, 256));
+
+            foreach (char c in text)
             {
-                SendRune(rune);
+                if (c == '\r') continue;
+                if (c == '\n')
+                {
+                    batch.Add(Vk(0x0D, false)); batch.Add(Vk(0x0D, true));
+                }
+                else if (c == '\t')
+                {
+                    batch.Add(Vk(0x09, false)); batch.Add(Vk(0x09, true));
+                }
+                else
+                {
+                    batch.Add(Unicode(c, false));
+                    batch.Add(Unicode(c, true));
+                }
+
+                if (batch.Count >= 240)
+                {
+                    SendBatch(batch);
+                    batch.Clear();
+                }
             }
+
+            SendBatch(batch);
         }
 
-        private void SendRune(Rune rune)
+        // ---------- helpers ----------
+
+        private static NativeInput.INPUT Vk(ushort vk, bool keyUp)
         {
-            foreach (char c in rune.ToString())
-            {
-                SendUnicodeChar(c, false);
-                SendUnicodeChar(c, true);
-            }
+            uint flags = keyUp ? NativeInput.KEYEVENTF_KEYUP : 0;
+            if (Extended.Contains(vk))
+                flags |= NativeInput.KEYEVENTF_EXTENDEDKEY;
+
+            ushort scan = 0;
+            try { scan = (ushort)NativeInput.MapVirtualKey(vk, 0); } catch { }
+            return NativeInput.Key(vk, scan, flags);
+        }
+
+        private static NativeInput.INPUT Unicode(char c, bool keyUp)
+        {
+            uint flags = NativeInput.KEYEVENTF_UNICODE | (keyUp ? NativeInput.KEYEVENTF_KEYUP : 0);
+            return NativeInput.Key(0, c, flags);
+        }
+
+        private static void SendBatch(List<NativeInput.INPUT> batch)
+        {
+            if (batch.Count == 0) return;
+            NativeInput.Send(batch.ToArray(), batch.Count);
         }
     }
 }
