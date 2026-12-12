@@ -1,175 +1,116 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Text;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
-
 namespace AirMouse_Host.input
 {
-    internal class MouseHandler
+    /// <summary>
+    /// Mouse output. Movement and wheel go through <see cref="MotionPlayer"/> (jitter buffer + interpolation);
+    /// buttons are injected immediately, after flushing pending motion so the click lands where the finger is.
+    /// </summary>
+    internal sealed class MouseHandler : IMotionSink, IDisposable
     {
-        // EMA smoothing
-        private double smoothX = 0;
-        private double smoothY = 0;
-        private readonly object smoothingLock = new();
+        private readonly MotionPlayer player;
+        private readonly NativeInput.INPUT[] emitBuffer = new NativeInput.INPUT[2]; // used by the player thread only
+        private readonly bool[] held = new bool[5]; // left, right, middle, x1, x2
+        private readonly object heldLock = new();
 
+        public MotionIngress Ingress { get; }
+        public double NowMs => player.NowMs;
+        public double CurrentDelayMs => player.CurrentDelayMs;
 
-        // Interpolation
-        private double targetX = 0;
-        private double targetY = 0;
-        private double remainedX = 0;
-        private double remainedY = 0;
-
-        private readonly CancellationTokenSource cts = new();
-        private readonly Task interpolationTask;
-
-        public double interpolationAlpha { get; set; } = 0.5; // Adjust this for smoother or more responsive movement
-        public int InterpolationInterval { get; set; } = 6; // ms
-
-        public MouseHandler()
+        public MouseHandler(SmoothingProfile profile)
         {
-            interpolationTask = Task.Run(InterpolationLoop);
+            player = new MotionPlayer(this, profile);
+            Ingress = new MotionIngress(player);
+            player.Start();
         }
 
+        public void SetProfile(SmoothingProfile profile) => player.SetProfile(profile);
+
+        public void ResetMotion() => Ingress.Reset();
+
+        /// <summary>TCP fallback path (UDP blocked): relative delta, timestamped on arrival.</summary>
         public void Move(int dx, int dy)
         {
-            if (dx == 0 && dy == 0)
-                return;
-
-            lock (smoothingLock)
-            {
-                double speed = Math.Sqrt(dx * dx + dy * dy);
-
-                double alpha = speed < 3 ? 0.22 :
-                               speed < 10 ? 0.38 :
-                               speed < 25 ? 0.54 :
-                               0.70;
-
-                smoothX = alpha * dx + (1.0 - alpha) * smoothX;
-                smoothY = alpha * dy + (1.0 - alpha) * smoothY;
-
-                targetX += smoothX;
-                targetY += smoothY;
-            }
-        }
-
-        private async Task InterpolationLoop()
-        {
-            while (!cts.IsCancellationRequested)
-            {
-                double moveX, moveY;
-
-                lock (smoothingLock)
-                {
-                    moveX = targetX * interpolationAlpha;
-                    moveY = targetY * interpolationAlpha;
-
-                    targetX -= moveX;
-                    targetY -= moveY;
-                }
-
-                double totalX = moveX + remainedX;
-                double totalY = moveY + remainedY;
-
-                int finalDx = (int)Math.Round(totalX);
-                int finalDy = (int)Math.Round(totalY);
-
-                remainedX = totalX - finalDx;
-                remainedY = totalY - finalDy;
-
-                if (finalDx != 0 || finalDy != 0)
-                {
-                    SendMouse(finalDx, finalDy, 0, NativeInput.MOUSEEVENTF_MOVE);
-                }
-
-                try
-                {
-                    await Task.Delay(InterpolationInterval, cts.Token);
-                }
-                catch
-                {
-                    break;
-                }
-            }
-        }
-
-        public void Click(string button, string state)
-        {
-            if (button == null)
-                return;
-
-            string btn = button.ToLowerInvariant();
-            string st = (state ?? string.Empty).ToLowerInvariant();
-
-            // Helper to send down/up or click
-            void SendPair(uint downFlag, uint upFlag, uint data = 0)
-            {
-                if (st == "down")
-                {
-                    SendMouse(0, 0, data, downFlag);
-                }
-                else if (st == "up")
-                {
-                    SendMouse(0, 0, data, upFlag);
-                }
-                else // click or unknown -> perform click
-                {
-                    SendMouse(0, 0, data, downFlag);
-                    SendMouse(0, 0, data, upFlag);
-                }
-            }
-
-            switch (btn)
-            {
-                case "left":
-                    SendPair(NativeInput.MOUSEEVENTF_LEFTDOWN, NativeInput.MOUSEEVENTF_LEFTUP);
-                    break;
-
-                case "right":
-                    SendPair(NativeInput.MOUSEEVENTF_RIGHTDOWN, NativeInput.MOUSEEVENTF_RIGHTUP);
-                    break;
-
-                case "middle":
-                    SendPair(NativeInput.MOUSEEVENTF_MIDDLEDOWN, NativeInput.MOUSEEVENTF_MIDDLEUP);
-                    break;
-
-                case "x1":
-                    SendPair(NativeInput.MOUSEEVENTF_XDOWN, NativeInput.MOUSEEVENTF_XUP, NativeInput.XBUTTON1);
-                    break;
-
-                case "x2":
-                    SendPair(NativeInput.MOUSEEVENTF_XDOWN, NativeInput.MOUSEEVENTF_XUP, NativeInput.XBUTTON2);
-                    break;
-            }
+            if (dx == 0 && dy == 0) return;
+            Ingress.AddRelative(dx, dy, 0, player.NowMs);
         }
 
         public void Scroll(int delta)
         {
-            SendMouse(0, 0, (uint)delta, NativeInput.MOUSEEVENTF_WHEEL);
+            if (delta == 0) return;
+            Ingress.AddRelative(0, 0, delta, player.NowMs);
         }
 
-        private void SendMouse(int dx, int dy, uint data, uint flags)
+        void IMotionSink.Emit(int dx, int dy, int wheel)
         {
-            var input = new NativeInput.INPUT
-            {
-                type = NativeInput.INPUT_MOUSE,
-                U = new NativeInput.INPUTUnion
-                {
-                    mi = new NativeInput.MOUSEINPUT
-                    {
-                        dx = dx,
-                        dy = dy,
-                        mouseData = data,
-                        dwFlags = flags
-                    }
-                }
-            };
-
-            NativeInput.SendInput(
-                1,
-                new[] { input },
-                Marshal.SizeOf<NativeInput.INPUT>());
+            int n = 0;
+            if (dx != 0 || dy != 0)
+                emitBuffer[n++] = NativeInput.Mouse(dx, dy, 0, NativeInput.MOUSEEVENTF_MOVE);
+            if (wheel != 0)
+                emitBuffer[n++] = NativeInput.Mouse(0, 0, unchecked((uint)wheel), NativeInput.MOUSEEVENTF_WHEEL);
+            NativeInput.Send(emitBuffer, n);
         }
+
+        public void Click(string? button, string? state)
+        {
+            if (string.IsNullOrEmpty(button)) return;
+
+            int idx;
+            uint downFlag, upFlag, data = 0;
+            switch (button.ToLowerInvariant())
+            {
+                case "left": idx = 0; downFlag = NativeInput.MOUSEEVENTF_LEFTDOWN; upFlag = NativeInput.MOUSEEVENTF_LEFTUP; break;
+                case "right": idx = 1; downFlag = NativeInput.MOUSEEVENTF_RIGHTDOWN; upFlag = NativeInput.MOUSEEVENTF_RIGHTUP; break;
+                case "middle": idx = 2; downFlag = NativeInput.MOUSEEVENTF_MIDDLEDOWN; upFlag = NativeInput.MOUSEEVENTF_MIDDLEUP; break;
+                case "x1": idx = 3; downFlag = NativeInput.MOUSEEVENTF_XDOWN; upFlag = NativeInput.MOUSEEVENTF_XUP; data = NativeInput.XBUTTON1; break;
+                case "x2": idx = 4; downFlag = NativeInput.MOUSEEVENTF_XDOWN; upFlag = NativeInput.MOUSEEVENTF_XUP; data = NativeInput.XBUTTON2; break;
+                default: return;
+            }
+
+            player.Flush();
+
+            switch ((state ?? string.Empty).ToLowerInvariant())
+            {
+                case "down":
+                    lock (heldLock) held[idx] = true;
+                    SendButtons(downFlag, 0, data);
+                    break;
+                case "up":
+                    lock (heldLock) held[idx] = false;
+                    SendButtons(upFlag, 0, data);
+                    break;
+                default: // click: down + up in one atomic call
+                    SendButtons(downFlag, upFlag, data);
+                    break;
+            }
+        }
+
+        private static void SendButtons(uint first, uint second, uint data)
+        {
+            var buf = new NativeInput.INPUT[2];
+            int n = 0;
+            buf[n++] = NativeInput.Mouse(0, 0, data, first);
+            if (second != 0)
+                buf[n++] = NativeInput.Mouse(0, 0, data, second);
+            NativeInput.Send(buf, n);
+        }
+
+        /// <summary>Release anything the phone left pressed (drag in progress when the link dropped).</summary>
+        public void ReleaseAll()
+        {
+            uint[] ups =
+            {
+                NativeInput.MOUSEEVENTF_LEFTUP, NativeInput.MOUSEEVENTF_RIGHTUP, NativeInput.MOUSEEVENTF_MIDDLEUP,
+                NativeInput.MOUSEEVENTF_XUP, NativeInput.MOUSEEVENTF_XUP
+            };
+            uint[] data = { 0, 0, 0, NativeInput.XBUTTON1, NativeInput.XBUTTON2 };
+
+            for (int i = 0; i < held.Length; i++)
+            {
+                bool wasDown;
+                lock (heldLock) { wasDown = held[i]; held[i] = false; }
+                if (wasDown) SendButtons(ups[i], 0, data[i]);
+            }
+        }
+
+        public void Dispose() => player.Dispose();
     }
 }

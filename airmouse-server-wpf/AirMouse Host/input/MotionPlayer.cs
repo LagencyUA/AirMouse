@@ -1,0 +1,332 @@
+using System.Diagnostics;
+
+namespace AirMouse_Host.input
+{
+    internal interface IMotionSink
+    {
+        /// <summary>Relative cursor move and wheel delta, sent in one OS call.</summary>
+        void Emit(int dx, int dy, int wheel);
+    }
+
+    public readonly struct SmoothingProfile
+    {
+        public string Key { get; }
+        public string Title { get; }
+        public double MinDelayMs { get; }
+        public double MaxDelayMs { get; }
+        /// <summary>Fraction of recent samples the buffer must cover without a stall (0..1).</summary>
+        public double Coverage { get; }
+        /// <summary>Extra safety margin added on top of the measured value, ms.</summary>
+        public double MarginMs { get; }
+
+        public SmoothingProfile(string key, string title, double min, double max, double coverage, double margin)
+        {
+            Key = key; Title = title; MinDelayMs = min; MaxDelayMs = max; Coverage = coverage; MarginMs = margin;
+        }
+
+        public static readonly SmoothingProfile LowLatency = new("LowLatency", "Low latency", 2, 25, 0.90, 0.0);
+        public static readonly SmoothingProfile Balanced = new("Balanced", "Balanced", 5, 45, 0.97, 1.5);
+        public static readonly SmoothingProfile Smooth = new("Smooth", "Smoothest", 12, 80, 0.995, 4.0);
+
+        public static readonly SmoothingProfile[] All = { LowLatency, Balanced, Smooth };
+
+        public static SmoothingProfile FromKey(string? key)
+        {
+            foreach (var p in All)
+                if (string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase))
+                    return p;
+            return Balanced;
+        }
+    }
+
+    /// <summary>
+    /// Plays a timestamped trajectory back through an adaptive jitter buffer.
+    ///
+    /// Input  : samples (host-timeline ms, cumulative x, y, wheel).
+    /// Output : on every tick the path is sampled at (now - delay), linearly interpolated,
+    ///          converted to whole pixels from the *cumulative* position (so rounding never
+    ///          accumulates), and emitted as one relative move.
+    ///
+    /// Compared with the previous EMA + exponential catch-up filter this is distance conserving,
+    /// has no state that survives a stroke, and its output rate/phase does not depend on
+    /// when packets happened to arrive - only on the timestamps the client recorded.
+    /// </summary>
+    internal sealed class MotionPlayer : IDisposable
+    {
+        private const int Capacity = 1024;
+
+        private readonly double[] ts = new double[Capacity];
+        private readonly double[] xs = new double[Capacity];
+        private readonly double[] ys = new double[Capacity];
+        private readonly double[] ws = new double[Capacity];
+        private int head;
+        private int count;
+
+        private readonly object gate = new();
+        private readonly object emitLock = new();
+        private readonly IMotionSink sink;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly ManualResetEventSlim wake = new(false);
+
+        private SmoothingProfile profile;
+        private double delay;
+        private double lastTickMs;
+        private double lastSampleT = double.NegativeInfinity;
+
+        // How old was the previous sample when the next one arrived? The buffer must be at least
+        // that long, otherwise the playhead reaches the newest sample before the next exists
+        // (stall) and then jumps. This covers sampling interval + network jitter in one number.
+        private const int AgeCapacity = 512;
+        private const double AgeWindowMs = 1500.0;
+        private readonly double[] ageTime = new double[AgeCapacity];
+        private readonly double[] ageValue = new double[AgeCapacity];
+        private readonly double[] scratch = new double[AgeCapacity];
+        private int ageHead, ageCount;
+        private double lastDelayUpdateMs;
+
+        private bool hasBase;
+        private double baseX, baseY, baseW;
+        private int sentX, sentY, sentW;
+
+        private Thread? thread;
+        private volatile bool stop;
+
+        public MotionPlayer(IMotionSink sink, SmoothingProfile profile)
+        {
+            this.sink = sink;
+            this.profile = profile;
+            delay = profile.MinDelayMs;
+        }
+
+        public double NowMs => clock.Elapsed.TotalMilliseconds;
+        public double CurrentDelayMs { get { lock (gate) return delay; } }
+
+        public void SetProfile(SmoothingProfile p)
+        {
+            lock (gate)
+            {
+                profile = p;
+                delay = Math.Clamp(delay, p.MinDelayMs, p.MaxDelayMs);
+            }
+        }
+
+        public void Start()
+        {
+            if (thread != null) return;
+            thread = new Thread(Run)
+            {
+                IsBackground = true,
+                Name = "AirMouse motion player",
+                Priority = ThreadPriority.AboveNormal
+            };
+            thread.Start();
+        }
+
+        public void Dispose()
+        {
+            stop = true;
+            wake.Set();
+            thread?.Join(500);
+        }
+
+        /// <summary>Forget the current path (new session). Pending motion is dropped.</summary>
+        public void Reset()
+        {
+            lock (gate)
+            {
+                head = 0;
+                count = 0;
+                hasBase = false;
+                sentX = sentY = sentW = 0;
+                lastSampleT = double.NegativeInfinity;
+                ageHead = ageCount = 0;
+                delay = profile.MinDelayMs;
+            }
+        }
+
+        /// <summary>
+        /// Add a sample. <paramref name="tMs"/> is on the host timeline; x/y/w are cumulative.
+        /// </summary>
+        public void Add(double tMs, double x, double y, double w, double nowMs)
+        {
+            lock (gate)
+            {
+                if (!hasBase)
+                {
+                    hasBase = true;
+                    baseX = x; baseY = y; baseW = w;
+                    sentX = sentY = sentW = 0;
+                }
+
+                double t = tMs;
+                if (count > 0 && t < lastSampleT + 0.001)
+                    t = lastSampleT + 0.001; // keep the timeline strictly increasing
+
+                if (count > 0 && t - lastSampleT < 100.0)
+                {
+                    // age of the previous sample at the moment its successor shows up
+                    int ai = (ageHead + ageCount) % AgeCapacity;
+                    if (ageCount == AgeCapacity)
+                    {
+                        ageHead = (ageHead + 1) % AgeCapacity;
+                        ageCount--;
+                    }
+                    ageTime[ai] = nowMs;
+                    ageValue[ai] = Math.Max(0.0, nowMs - lastSampleT);
+                    ageCount++;
+                }
+
+                if (count == Capacity)
+                {
+                    head = (head + 1) % Capacity;
+                    count--;
+                }
+
+                int idx = (head + count) % Capacity;
+                ts[idx] = t; xs[idx] = x; ys[idx] = y; ws[idx] = w;
+                count++;
+                lastSampleT = t;
+            }
+
+            wake.Set();
+        }
+
+        /// <summary>
+        /// Jump to the newest known position right now (used before button events so a click
+        /// lands where the finger actually is, not 'delay' ms behind).
+        /// </summary>
+        public void Flush()
+        {
+            lock (emitLock)
+            {
+                int dx, dy, dw;
+                lock (gate)
+                {
+                    if (!hasBase || count == 0) return;
+                    int last = (head + count - 1) % Capacity;
+                    head = last;
+                    count = 1;
+                    Quantise(xs[last], ys[last], ws[last], out dx, out dy, out dw);
+                }
+
+                if (dx != 0 || dy != 0 || dw != 0)
+                    sink.Emit(dx, dy, dw);
+            }
+        }
+
+        private void Quantise(double px, double py, double pw, out int dx, out int dy, out int dw)
+        {
+            int tx = (int)Math.Floor(px - baseX + 0.5);
+            int ty = (int)Math.Floor(py - baseY + 0.5);
+            int tw = (int)Math.Floor(pw - baseW + 0.5);
+            dx = tx - sentX; dy = ty - sentY; dw = tw - sentW;
+            sentX = tx; sentY = ty; sentW = tw;
+        }
+
+        // Called under 'gate'. Fast attack, slow release.
+        private void UpdateDelay(double nowMs, double elapsedMs)
+        {
+            while (ageCount > 0 && nowMs - ageTime[ageHead] > AgeWindowMs)
+            {
+                ageHead = (ageHead + 1) % AgeCapacity;
+                ageCount--;
+            }
+
+            if (ageCount < 8)
+                return; // idle or too little data: keep the current value
+
+            for (int i = 0; i < ageCount; i++)
+                scratch[i] = ageValue[(ageHead + i) % AgeCapacity];
+            Array.Sort(scratch, 0, ageCount);
+
+            int idx = (int)Math.Ceiling(profile.Coverage * ageCount) - 1;
+            idx = Math.Clamp(idx, 0, ageCount - 1);
+            double wanted = Math.Clamp(scratch[idx] + profile.MarginMs, profile.MinDelayMs, profile.MaxDelayMs);
+
+            if (wanted > delay)
+                delay = wanted;                                   // grow immediately
+            else
+                delay = Math.Max(wanted, delay - 6.0 * Math.Min(elapsedMs, 200.0) / 1000.0); // shrink ~6 ms/s
+        }
+
+        /// <summary>
+        /// One playout step. Public so the algorithm can be driven deterministically in tests.
+        /// Returns true while there is still motion left to play.
+        /// </summary>
+        public bool Tick(double nowMs)
+        {
+            lock (emitLock)
+            {
+                int dx, dy, dw;
+                bool active;
+
+                lock (gate)
+                {
+                    double dt = nowMs - lastTickMs;
+                    lastTickMs = nowMs;
+
+                    if (!hasBase || count == 0)
+                        return false;
+
+                    if (nowMs - lastDelayUpdateMs >= 50.0)
+                    {
+                        UpdateDelay(nowMs, nowMs - lastDelayUpdateMs);
+                        lastDelayUpdateMs = nowMs;
+                    }
+
+                    double target = nowMs - delay;
+
+                    while (count >= 2 && ts[(head + 1) % Capacity] <= target)
+                    {
+                        head = (head + 1) % Capacity;
+                        count--;
+                    }
+
+                    double px, py, pw;
+                    if (count >= 2 && target > ts[head])
+                    {
+                        int i1 = (head + 1) % Capacity;
+                        double span = ts[i1] - ts[head];
+                        double f = span > 1e-9 ? (target - ts[head]) / span : 1.0;
+                        px = xs[head] + (xs[i1] - xs[head]) * f;
+                        py = ys[head] + (ys[i1] - ys[head]) * f;
+                        pw = ws[head] + (ws[i1] - ws[head]) * f;
+                        active = true;
+                    }
+                    else
+                    {
+                        // Before the first sample or holding on the newest one.
+                        px = xs[head]; py = ys[head]; pw = ws[head];
+                        active = count >= 2 || target < ts[head];
+                    }
+
+                    Quantise(px, py, pw, out dx, out dy, out dw);
+                }
+
+                if (dx != 0 || dy != 0 || dw != 0)
+                    sink.Emit(dx, dy, dw);
+
+                return active;
+            }
+        }
+
+        private void Run()
+        {
+            using var timer = new HighResTimer();
+
+            while (!stop)
+            {
+                if (Tick(NowMs))
+                {
+                    timer.Wait(1.0);
+                    continue;
+                }
+
+                // Idle: sleep until a sample arrives instead of burning 1000 wakeups/s.
+                wake.Reset();
+                if (!Tick(NowMs))
+                    wake.Wait(250);
+            }
+        }
+    }
+}

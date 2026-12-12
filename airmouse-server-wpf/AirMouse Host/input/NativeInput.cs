@@ -1,17 +1,17 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Runtime.InteropServices;
 
 namespace AirMouse_Host.input
 {
     internal static class NativeInput
     {
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(
             uint nInputs,
             INPUT[] pInputs,
             int cbSize);
+
+        [DllImport("user32.dll")]
+        public static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct INPUT
@@ -69,8 +69,42 @@ namespace AirMouse_Host.input
 
         public const uint INPUT_KEYBOARD = 1;
 
+        public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
         public const uint KEYEVENTF_KEYDOWN = 0x0000;
         public const uint KEYEVENTF_KEYUP = 0x0002;
         public const uint KEYEVENTF_UNICODE = 0x0004;
+
+        private static readonly int InputSize = Marshal.SizeOf<INPUT>();
+
+        public static INPUT Mouse(int dx, int dy, uint data, uint flags)
+        {
+            return new INPUT
+            {
+                type = INPUT_MOUSE,
+                U = new INPUTUnion
+                {
+                    mi = new MOUSEINPUT { dx = dx, dy = dy, mouseData = data, dwFlags = flags }
+                }
+            };
+        }
+
+        public static INPUT Key(ushort vk, ushort scan, uint flags)
+        {
+            return new INPUT
+            {
+                type = INPUT_KEYBOARD,
+                U = new INPUTUnion
+                {
+                    ki = new KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags }
+                }
+            };
+        }
+
+        /// <summary>Inject the first <paramref name="count"/> entries in one atomic OS call.</summary>
+        public static void Send(INPUT[] inputs, int count)
+        {
+            if (count <= 0) return;
+            SendInput((uint)count, inputs, InputSize);
+        }
     }
 }
