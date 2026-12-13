@@ -42,7 +42,7 @@ object Tips {
         ),
         Tip(
             "Switch layouts",
-            "Swipe sideways with three fingers anywhere, or with two fingers outside the touchpad.",
+            "Swipe sideways with two fingers on empty space or outside the touchpad, or with three fingers (if your phone does not use that for screenshots). You can also swipe the layout name at the top. Layouts loop around.",
             GestureDiagramView.Gesture.SWIPE3
         ),
         Tip(

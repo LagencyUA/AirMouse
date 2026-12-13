@@ -229,8 +229,13 @@ class GridSnapLayout @JvmOverloads constructor(
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
         if (isEditMode) true else super.onInterceptTouchEvent(ev)
 
+    /**
+     * In play mode the grid itself consumes touches nobody else wants (empty space). Without this a touch that
+     * starts on empty space is dropped by the parent after ACTION_DOWN and the layout swipe never sees its
+     * later pointers/moves, so two-finger swipes only worked when a finger had landed on a widget.
+     */
     override fun onTouchEvent(ev: MotionEvent): Boolean =
-        if (isEditMode) edit.onTouch(ev) else super.onTouchEvent(ev)
+        if (isEditMode) edit.onTouch(ev) else true
 
     // ---------------------------------------------------------------- measure / layout / draw
 

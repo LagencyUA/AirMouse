@@ -1,7 +1,9 @@
 package com.lagency.airmouse.ui
 
 import android.content.res.ColorStateList
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import androidx.core.widget.ImageViewCompat
@@ -24,10 +26,11 @@ class ControlHeader(
     interface Callbacks {
         fun onBackClicked()
         fun onLayoutNameClicked()
+        /** Swiped the layout name bubble: +1 = next layout (swipe left), -1 = previous. */
+        fun onLayoutSwiped(direction: Int)
         fun onTipsClicked()
         fun onEditClicked()
         fun onSettingsClicked()
-        fun onDisconnectClicked()
         fun onCancelEdit()
         fun onSaveEdit()
         fun onAddWidget()
@@ -36,7 +39,6 @@ class ControlHeader(
     }
 
     private val density = ui.root.resources.displayMetrics.density
-    private var offline = false
     private var trayOpen = false
     private var editMode = false
     private var widgetSelected = false
@@ -44,13 +46,13 @@ class ControlHeader(
     init {
         ui.btnBack.setOnClickListener { collapseTools(); callbacks.onBackClicked() }
         ui.pillLayoutName.setOnClickListener { collapseTools(); callbacks.onLayoutNameClicked() }
+        setupNameSwipe()
         ui.btnTools.setOnClickListener { if (trayOpen) collapseTools() else expandTools() }
         ui.trayScrim.setOnClickListener { collapseTools() }
 
         ui.btnToolTips.setOnClickListener { collapseTools(); callbacks.onTipsClicked() }
         ui.btnToolEdit.setOnClickListener { collapseTools(); callbacks.onEditClicked() }
         ui.btnToolSettings.setOnClickListener { collapseTools(); callbacks.onSettingsClicked() }
-        ui.btnToolDisconnect.setOnClickListener { collapseTools(); callbacks.onDisconnectClicked() }
 
         ui.btnCancelEdit.setOnClickListener { callbacks.onCancelEdit() }
         ui.btnSaveEdit.setOnClickListener { callbacks.onSaveEdit() }
@@ -63,13 +65,62 @@ class ControlHeader(
 
     // ------------------------------------------------------------------ state
 
-    fun setOffline(value: Boolean) {
-        offline = value
-        ui.btnToolDisconnect.visibility = if (value) View.GONE else View.VISIBLE
+    /** @param direction +1 / -1 slides the old name out and the new one in; 0 just sets it */
+    fun setLayoutName(name: String?, direction: Int = 0) {
+        val text = name ?: ui.root.context.getString(R.string.layouts)
+        val label = ui.txtLayoutName
+        if (direction == 0 || label.text == text) {
+            label.text = text
+            return
+        }
+        val d = 18 * density
+        label.animate().cancel()
+        label.animate().alpha(0f).translationX(-direction * d).setDuration(90).withEndAction {
+            label.text = text
+            label.translationX = direction * d
+            label.animate().alpha(1f).translationX(0f).setDuration(150).setInterpolator(DecelerateInterpolator()).start()
+        }.start()
     }
 
-    fun setLayoutName(name: String?) {
-        ui.txtLayoutName.text = name ?: "Layouts"
+    /**
+     * The layout name bubble: tap = layout sheet, swipe left/right = next/previous layout (wraps around).
+     * The name follows the finger a little while dragging.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun setupNameSwipe() {
+        val context = ui.root.context
+        val slop = ViewConfiguration.get(context).scaledTouchSlop
+        val threshold = 44 * density
+        val maxDrag = 26 * density
+        var downX = 0f
+        var dragging = false
+
+        ui.pillLayoutName.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX
+                    dragging = false
+                    v.isPressed = true
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    if (kotlin.math.abs(dx) > slop) dragging = true
+                    if (dragging) ui.txtLayoutName.translationX = (dx * 0.45f).coerceIn(-maxDrag, maxDrag)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    val dx = e.rawX - downX
+                    ui.txtLayoutName.animate().cancel()
+                    ui.txtLayoutName.animate().translationX(0f).setDuration(140).start()
+                    if (e.actionMasked == MotionEvent.ACTION_UP) {
+                        if (dragging && kotlin.math.abs(dx) > threshold) callbacks.onLayoutSwiped(if (dx < 0) 1 else -1)
+                        else if (!dragging) v.performClick()
+                    }
+                }
+            }
+            true
+        }
     }
 
     fun setStatus(text: String?, visible: Boolean) {
@@ -80,7 +131,7 @@ class ControlHeader(
     // ------------------------------------------------------------------ tools tray
 
     private fun trayButtons(): List<View> =
-        listOf(ui.btnToolTips, ui.btnToolEdit, ui.btnToolSettings, ui.btnToolDisconnect).filter { it.visibility == View.VISIBLE }
+        listOf(ui.btnToolTips, ui.btnToolEdit, ui.btnToolSettings).filter { it.visibility == View.VISIBLE }
 
     fun expandTools() {
         if (trayOpen || editMode) return

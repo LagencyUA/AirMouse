@@ -82,7 +82,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         offline = intent.getBooleanExtra(EXTRA_OFFLINE, false) || !networkService.isConnected()
         layoutManager = LayoutManager.getInstance(this)
 
-        header = ControlHeader(binding, this).also { it.setOffline(offline) }
+        header = ControlHeader(binding, this)
         editor = ControlEditorPanel(
             ui = binding.editorPanel,
             onApply = { rerenderEditedLayout() },
@@ -226,7 +226,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         val layout = layoutManager.loadLayout(name) ?: return
         currentLayoutName = name
         settings.selectedLayout = name
-        header.setLayoutName(name)
+        header.setLayoutName(name, direction)
         if (hint) showLayoutHint(name)
 
         val grid = binding.layoutWorkingArea
@@ -288,7 +288,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
     override fun onTipsClicked() = showTips(firstRun = false)
     override fun onEditClicked() = setEditMode(true)
     override fun onSettingsClicked() = ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java))
-    override fun onDisconnectClicked() = disconnectAndExit()
+    override fun onLayoutSwiped(direction: Int) = cycleLayout(direction)
     override fun onCancelEdit() = requestLeaveEdit()
     override fun onSaveEdit() = saveEdit()
 
