@@ -4,141 +4,230 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- Top bar: slim, one row per mode -->
+    <!-- Top bar: floating bubbles, no bar background -->
     <FrameLayout
         android:id="@+id/header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
+        android:elevation="6dp"
         app:layout_constraintTop_toTopOf="parent">
 
-        <!-- normal mode: layout switcher | status | edit | more -->
-        <LinearLayout
+        <!-- normal mode: back (left) | layout name (middle) | tools (right) -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/headerNormal"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
+            android:layout_height="56dp">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnLayoutPicker"
-                style="@style/Widget.Material3.Button.TextButton"
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_bubble"
+                android:contentDescription="Back (disconnect)"
+                android:elevation="3dp"
+                android:src="@drawable/ic_back"
+                android:stateListAnimator="@animator/bubble_press"
+                android:tooltipText="Back (disconnect)"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <LinearLayout
+                android:id="@+id/pillLayoutName"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:maxWidth="220dp"
-                android:singleLine="true"
-                android:text="Layout"
-                android:textAllCaps="false"
+                android:layout_height="44dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_bubble_pill"
+                android:elevation="3dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingEnd="12dp"
+                android:stateListAnimator="@animator/bubble_press"
                 android:tooltipText="Switch layout"
-                app:icon="@drawable/ic_layouts"
-                app:iconPadding="8dp" />
+                app:layout_constrainedWidth="true"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/btnTools"
+                app:layout_constraintHorizontal_bias="0.5"
+                app:layout_constraintStart_toEndOf="@id/btnBack"
+                app:layout_constraintTop_toTopOf="parent">
 
-            <Space
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
+                <TextView
+                    android:id="@+id/txtLayoutName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxWidth="170dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
-            <TextView
-                android:id="@+id/txtStatus"
+                <TextView
+                    android:id="@+id/txtStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_down" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnTools"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="10dp"
+                android:background="@drawable/bg_bubble"
+                android:contentDescription="Tools"
+                android:elevation="3dp"
+                android:src="@drawable/ic_more"
+                android:stateListAnimator="@animator/bubble_press"
+                android:tooltipText="Tools"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <!-- tools tray: pops out to the left of the tools bubble -->
+            <LinearLayout
+                android:id="@+id/trayTools"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_status_pill"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="3dp"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:layout_marginEnd="6dp"
+                android:orientation="horizontal"
+                android:visibility="invisible"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toStartOf="@id/btnTools"
+                app:layout_constraintTop_toTopOf="parent">
 
-            <ImageButton
-                android:id="@+id/btnEditLayout"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Edit layout"
-                android:src="@drawable/ic_edit_layout"
-                android:tooltipText="Edit layout" />
+                <ImageButton
+                    android:id="@+id/btnToolEdit"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:background="@drawable/bg_bubble"
+                    android:contentDescription="Edit layout"
+                    android:elevation="3dp"
+                    android:src="@drawable/ic_edit_layout"
+                    android:stateListAnimator="@animator/bubble_press"
+                    android:tooltipText="Edit layout" />
 
-            <ImageButton
-                android:id="@+id/btnMore"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="More"
-                android:src="@drawable/ic_more"
-                android:tooltipText="More" />
-        </LinearLayout>
+                <ImageButton
+                    android:id="@+id/btnToolSettings"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:background="@drawable/bg_bubble"
+                    android:contentDescription="Settings"
+                    android:elevation="3dp"
+                    android:src="@drawable/ic_settings"
+                    android:stateListAnimator="@animator/bubble_press"
+                    android:tooltipText="Settings" />
 
-        <!-- edit mode: cancel | title | add | properties | more | save -->
-        <LinearLayout
+                <ImageButton
+                    android:id="@+id/btnToolDisconnect"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:background="@drawable/bg_bubble"
+                    android:contentDescription="Disconnect"
+                    android:elevation="3dp"
+                    android:src="@drawable/ic_power"
+                    android:stateListAnimator="@animator/bubble_press"
+                    android:tooltipText="Disconnect" />
+            </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <!-- edit mode: cancel (left) | widget tools (middle) | save (right) -->
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/headerEdit"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="8dp"
+            android:layout_height="56dp"
             android:visibility="gone">
 
             <ImageButton
                 android:id="@+id/btnCancelEdit"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_bubble"
                 android:contentDescription="Cancel editing"
+                android:elevation="3dp"
                 android:src="@drawable/ic_close"
-                android:tooltipText="Cancel editing" />
+                android:stateListAnimator="@animator/bubble_press"
+                android:tooltipText="Cancel editing"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
-            <TextView
-                android:id="@+id/txtEditTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:singleLine="true"
-                android:textAppearance="@style/TextAppearance.Material3.TitleSmall" />
-
-            <ImageButton
-                android:id="@+id/btnAddElement"
-                android:layout_width="44dp"
+            <LinearLayout
+                android:id="@+id/pillEditTools"
+                android:layout_width="wrap_content"
                 android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Add widget"
-                android:src="@drawable/ic_add_widget"
-                android:tooltipText="Add widget" />
+                android:background="@drawable/bg_bubble_pill"
+                android:elevation="3dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent">
 
-            <ImageButton
-                android:id="@+id/btnEditElement"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:alpha="0.4"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Widget properties"
-                android:enabled="false"
-                android:src="@drawable/ic_widget_props"
-                android:tooltipText="Widget properties (select a widget first)" />
+                <ImageButton
+                    android:id="@+id/btnAddElement"
+                    android:layout_width="44dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Add widget"
+                    android:src="@drawable/ic_add_widget"
+                    android:tooltipText="Add widget" />
 
-            <ImageButton
-                android:id="@+id/btnMoreEdit"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Layout options"
-                android:src="@drawable/ic_more"
-                android:tooltipText="Rename, grid size, delete" />
+                <ImageButton
+                    android:id="@+id/btnEditElement"
+                    android:layout_width="44dp"
+                    android:layout_height="40dp"
+                    android:alpha="0.4"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Widget properties"
+                    android:enabled="false"
+                    android:src="@drawable/ic_widget_props"
+                    android:tooltipText="Widget properties (select a widget first)" />
+
+                <ImageButton
+                    android:id="@+id/btnLayoutSettings"
+                    android:layout_width="44dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Layout settings"
+                    android:src="@drawable/ic_grid_size"
+                    android:tooltipText="Layout settings: rename, grid size, delete" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveEdit"
-                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="4dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="10dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:stateListAnimator="@animator/bubble_press"
                 android:text="Save"
                 android:textAllCaps="false"
-                app:icon="@drawable/ic_check" />
-        </LinearLayout>
+                app:cornerRadius="22dp"
+                app:icon="@drawable/ic_check"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </FrameLayout>
 
     <!-- Working area -->
@@ -147,6 +236,19 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:background="?attr/colorSurface"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/header" />
+
+    <!-- catches taps outside the tools tray while it is open -->
+    <View
+        android:id="@+id/trayScrim"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clickable="true"
+        android:focusable="false"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"

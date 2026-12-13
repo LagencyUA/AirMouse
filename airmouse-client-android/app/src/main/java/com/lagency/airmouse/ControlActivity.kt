@@ -25,8 +25,10 @@ import com.lagency.airmouse.network.ConnectionHolder
 import com.lagency.airmouse.ui.ControlEditorPanel
 import com.lagency.airmouse.ui.ControlHeader
 import com.lagency.airmouse.ui.ThemeManager
+import com.lagency.airmouse.ui.dialogs.ActionSheet
 import com.lagency.airmouse.ui.dialogs.LayoutDialogs
 import com.lagency.airmouse.ui.dialogs.LayoutPickerSheet
+import com.lagency.airmouse.ui.dialogs.SheetAction
 import com.lagency.airmouse.util.Json
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.combine
@@ -105,6 +107,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             ?: layoutManager.getAllLayoutNames().firstOrNull()
         currentLayoutName?.let { switchLayout(it, hint = false) }
         renderStatus(networkService.usingUdp.value, networkService.rtt.value)
+        header.playEntrance()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = handleBack()
@@ -227,10 +230,10 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         switchLayout(target)
     }
 
-    private fun showLayoutHint(name: String) {
+    private fun showLayoutHint(name: String, counter: Boolean = true) {
         val names = layoutManager.getAllLayoutNames()
         val position = names.indexOf(name) + 1
-        binding.txtLayoutHint.text = if (names.size > 1) "$name  ($position/${names.size})" else name
+        binding.txtLayoutHint.text = if (counter && names.size > 1) "$name  ($position/${names.size})" else name
         binding.txtLayoutHint.animate().cancel()
         binding.txtLayoutHint.alpha = 1f
         binding.txtLayoutHint.animate().alpha(0f).setStartDelay(900).setDuration(350).start()
@@ -245,14 +248,18 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     // ================================================================== header callbacks
 
-    override fun onLayoutPickerClicked() {
+    override fun onBackClicked() = handleBack()
+
+    override fun onLayoutNameClicked() {
         LayoutPickerSheet.show(
             context = this,
             names = layoutManager.getAllLayoutNames(),
             current = currentLayoutName,
             swipeHint = settings.swipeLayouts,
             onPick = { if (it != currentLayoutName) switchLayout(it) },
-            onNew = { showNewLayoutDialog() }
+            onNew = { showNewLayoutDialog() },
+            onEdit = { editLayout(it) },
+            onDelete = { confirmDeleteLayout(it) }
         )
     }
 
@@ -282,16 +289,32 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         header.setWidgetSelected(true)
     }
 
-    override fun onRenameLayout() {
+    /** Edit mode, middle bubble "layout settings": rename, grid size, delete as large rows in a sheet. */
+    override fun onLayoutSettings() {
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        ActionSheet.show(
+            context = this,
+            title = layout.name,
+            actions = listOf(
+                SheetAction("Rename layout", icon = R.drawable.ic_rename) { renameLayout() },
+                SheetAction("Grid size", "${layout.gridWidth} × ${layout.gridHeight} cells", R.drawable.ic_grid_size) { changeGridSize() },
+                SheetAction("Delete layout", icon = R.drawable.ic_delete, destructive = true) {
+                    confirmDeleteLayout(editOriginalName ?: layout.name)
+                }
+            )
+        )
+    }
+
+    private fun renameLayout() {
         val layout = binding.layoutWorkingArea.getLayoutData() ?: return
         val others = layoutManager.getAllLayoutNames().filter { it != editOriginalName }
         LayoutDialogs.rename(this, layout.name, others) { newName ->
             layout.name = newName // applied for real on Save
-            header.setEditTitle(newName)
+            showLayoutHint("Editing · $newName", counter = false)
         }
     }
 
-    override fun onGridSize() {
+    private fun changeGridSize() {
         val layout = binding.layoutWorkingArea.getLayoutData() ?: return
         editor.hide()
         LayoutDialogs.gridSize(this, layout.gridWidth, layout.gridHeight) { columns, rows ->
@@ -301,17 +324,25 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         }
     }
 
-    override fun onDeleteLayout() {
-        val name = editOriginalName ?: currentLayoutName ?: return
+    /** Quick action from the layout sheet: switch to the layout and start editing it. */
+    private fun editLayout(name: String) {
+        if (name != currentLayoutName) switchLayout(name, hint = false)
+        setEditMode(true)
+    }
+
+    private fun confirmDeleteLayout(name: String) {
         activeDialog = MaterialAlertDialogBuilder(this)
             .setTitle("Delete layout")
             .setMessage("Delete '$name'? This cannot be undone.")
             .setPositiveButton("Delete") { _, _ ->
                 layoutManager.deleteLayout(name)
-                setEditMode(false, reload = false)
-                val next = layoutManager.getAllLayoutNames().firstOrNull()
-                    ?: run { layoutManager.createDefaultLayouts(); layoutManager.getAllLayoutNames().first() }
-                switchLayout(next)
+                if (isEditMode && name == editOriginalName) setEditMode(false, reload = false)
+                if (name == currentLayoutName) {
+                    val next = layoutManager.getAllLayoutNames().firstOrNull()
+                        ?: run { layoutManager.createDefaultLayouts(); layoutManager.getAllLayoutNames().first() }
+                    switchLayout(next)
+                }
+                Toast.makeText(this, "Layout deleted", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -321,7 +352,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         LayoutDialogs.newLayout(this, layoutManager.getAllLayoutNames()) { name, columns, rows ->
             val layout = LayoutData(name = name, gridWidth = columns, gridHeight = rows)
             layoutManager.saveLayout(layout)
-            switchLayout(name)
+            switchLayout(name, hint = false)
             setEditMode(true) // an empty layout is only useful in edit mode
         }
     }
@@ -342,7 +373,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
         header.setEditMode(enabled)
         header.setWidgetSelected(false)
-        if (enabled) header.setEditTitle(currentLayoutName)
+        if (enabled) showLayoutHint("Editing · ${currentLayoutName ?: ""}", counter = false)
         renderStatus(networkService.usingUdp.value, networkService.rtt.value)
     }
 

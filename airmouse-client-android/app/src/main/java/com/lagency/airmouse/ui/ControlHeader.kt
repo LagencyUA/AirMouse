@@ -1,22 +1,29 @@
 package com.lagency.airmouse.ui
 
+import android.content.res.ColorStateList
 import android.view.View
-import android.widget.PopupMenu
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import androidx.core.widget.ImageViewCompat
 import com.lagency.airmouse.R
 import com.lagency.airmouse.databinding.ActivityControlBinding
 
 /**
- * The slim top bar of the control screen. Two rows share the same space:
- *  - normal: layout switcher button | connection status | edit | more
- *  - edit:   cancel | title | add widget | widget properties | layout options | save
- * All state changes go through this class; the activity only supplies callbacks.
+ * The top bar of the control screen: three floating bubbles per mode.
+ *
+ *  normal   back (left)  |  layout name (middle)  |  tools (right)
+ *           tools opens a tray of round buttons (edit, settings, disconnect) that pops out to the left
+ *  edit     cancel (left)  |  widget tools: add, properties, layout settings (middle)  |  save (right)
+ *
+ * All animation lives here; the activity only reacts to the callbacks.
  */
 class ControlHeader(
     private val ui: ActivityControlBinding,
     private val callbacks: Callbacks
 ) {
     interface Callbacks {
-        fun onLayoutPickerClicked()
+        fun onBackClicked()
+        fun onLayoutNameClicked()
         fun onEditClicked()
         fun onSettingsClicked()
         fun onDisconnectClicked()
@@ -24,35 +31,43 @@ class ControlHeader(
         fun onSaveEdit()
         fun onAddWidget()
         fun onWidgetProperties()
-        fun onRenameLayout()
-        fun onGridSize()
-        fun onDeleteLayout()
+        fun onLayoutSettings()
     }
 
+    private val density = ui.root.resources.displayMetrics.density
+    private var offline = false
+    private var trayOpen = false
+    private var editMode = false
+    private var widgetSelected = false
+
     init {
-        ui.btnLayoutPicker.setOnClickListener { callbacks.onLayoutPickerClicked() }
-        ui.btnEditLayout.setOnClickListener { callbacks.onEditClicked() }
-        ui.btnMore.setOnClickListener { showMoreMenu(it) }
+        ui.btnBack.setOnClickListener { collapseTools(); callbacks.onBackClicked() }
+        ui.pillLayoutName.setOnClickListener { collapseTools(); callbacks.onLayoutNameClicked() }
+        ui.btnTools.setOnClickListener { if (trayOpen) collapseTools() else expandTools() }
+        ui.trayScrim.setOnClickListener { collapseTools() }
+
+        ui.btnToolEdit.setOnClickListener { collapseTools(); callbacks.onEditClicked() }
+        ui.btnToolSettings.setOnClickListener { collapseTools(); callbacks.onSettingsClicked() }
+        ui.btnToolDisconnect.setOnClickListener { collapseTools(); callbacks.onDisconnectClicked() }
 
         ui.btnCancelEdit.setOnClickListener { callbacks.onCancelEdit() }
         ui.btnSaveEdit.setOnClickListener { callbacks.onSaveEdit() }
         ui.btnAddElement.setOnClickListener { callbacks.onAddWidget() }
         ui.btnEditElement.setOnClickListener { callbacks.onWidgetProperties() }
-        ui.btnMoreEdit.setOnClickListener { showEditMenu(it) }
+        ui.btnLayoutSettings.setOnClickListener { callbacks.onLayoutSettings() }
+
+        tintWidgetButton(false)
     }
 
-    private var offline = false
+    // ------------------------------------------------------------------ state
 
     fun setOffline(value: Boolean) {
         offline = value
+        ui.btnToolDisconnect.visibility = if (value) View.GONE else View.VISIBLE
     }
 
     fun setLayoutName(name: String?) {
-        ui.btnLayoutPicker.text = name ?: "Layouts"
-    }
-
-    fun setEditTitle(name: String?) {
-        ui.txtEditTitle.text = "Editing · ${name ?: ""}"
+        ui.txtLayoutName.text = name ?: "Layouts"
     }
 
     fun setStatus(text: String?, visible: Boolean) {
@@ -60,43 +75,127 @@ class ControlHeader(
         ui.txtStatus.visibility = if (visible && !text.isNullOrEmpty()) View.VISIBLE else View.GONE
     }
 
-    fun setEditMode(edit: Boolean) {
-        ui.headerNormal.visibility = if (edit) View.GONE else View.VISIBLE
-        ui.headerEdit.visibility = if (edit) View.VISIBLE else View.GONE
+    // ------------------------------------------------------------------ tools tray
+
+    private fun trayButtons(): List<View> =
+        listOf(ui.btnToolEdit, ui.btnToolSettings, ui.btnToolDisconnect).filter { it.visibility == View.VISIBLE }
+
+    fun expandTools() {
+        if (trayOpen || editMode) return
+        trayOpen = true
+        ui.trayScrim.visibility = View.VISIBLE
+
+        // the layout name makes room
+        ui.pillLayoutName.isClickable = false
+        ui.pillLayoutName.animate().cancel()
+        ui.pillLayoutName.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(140).start()
+
+        ui.trayTools.visibility = View.VISIBLE
+        // bubbles pop out one after another, starting with the one next to the tools button
+        trayButtons().reversed().forEachIndexed { i, v ->
+            v.animate().cancel()
+            v.alpha = 0f
+            v.translationX = 28 * density
+            v.scaleX = 0.6f
+            v.scaleY = 0.6f
+            v.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(i * 45L).setDuration(240)
+                .setInterpolator(OvershootInterpolator(1.2f)).start()
+        }
+        swapToolsIcon(open = true)
     }
+
+    fun collapseTools(animate: Boolean = true) {
+        if (!trayOpen) return
+        trayOpen = false
+        ui.trayScrim.visibility = View.GONE
+
+        val buttons = trayButtons()
+        buttons.forEachIndexed { i, v ->
+            v.animate().cancel()
+            if (!animate) {
+                v.alpha = 0f
+                return@forEachIndexed
+            }
+            val last = i == buttons.lastIndex
+            v.animate().alpha(0f).translationX(20 * density).scaleX(0.7f).scaleY(0.7f)
+                .setStartDelay(i * 25L).setDuration(140)
+                .withEndAction { if (last && !trayOpen) ui.trayTools.visibility = View.INVISIBLE }
+                .start()
+        }
+        if (!animate || buttons.isEmpty()) ui.trayTools.visibility = View.INVISIBLE
+
+        ui.pillLayoutName.isClickable = true
+        ui.pillLayoutName.animate().cancel()
+        ui.pillLayoutName.animate().alpha(1f).scaleX(1f).scaleY(1f)
+            .setStartDelay(if (animate) 80 else 0).setDuration(if (animate) 180 else 0).start()
+        swapToolsIcon(open = false)
+    }
+
+    private fun swapToolsIcon(open: Boolean) {
+        val button = ui.btnTools
+        button.animate().cancel()
+        button.setImageResource(if (open) R.drawable.ic_close else R.drawable.ic_more)
+        button.rotation = if (open) -90f else 90f
+        button.animate().rotation(0f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    // ------------------------------------------------------------------ mode switch
+
+    fun setEditMode(edit: Boolean) {
+        if (edit == editMode) return
+        editMode = edit
+        collapseTools(animate = false)
+
+        val outgoing: View = if (edit) ui.headerNormal else ui.headerEdit
+        val incoming: View = if (edit) ui.headerEdit else ui.headerNormal
+        outgoing.animate().cancel()
+        incoming.animate().cancel()
+
+        outgoing.animate().alpha(0f).translationY(-10 * density).setStartDelay(0).setDuration(120)
+            .withEndAction {
+                if (editMode == edit) { // not toggled again in the meantime
+                    outgoing.visibility = View.GONE
+                    outgoing.alpha = 1f
+                    outgoing.translationY = 0f
+                }
+            }.start()
+
+        incoming.alpha = 0f
+        incoming.translationY = 10 * density
+        incoming.visibility = View.VISIBLE
+        incoming.animate().alpha(1f).translationY(0f).setStartDelay(90).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** First appearance of the screen: the three bubbles slide down one after another. */
+    fun playEntrance() {
+        listOf<View>(ui.btnBack, ui.pillLayoutName, ui.btnTools).forEachIndexed { i, v ->
+            v.alpha = 0f
+            v.translationY = -16 * density
+            v.animate().alpha(1f).translationY(0f).setStartDelay(60L + i * 70L).setDuration(260)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    // ------------------------------------------------------------------ edit mode: widget selection
 
     fun setWidgetSelected(selected: Boolean) {
+        if (selected == widgetSelected) return
+        widgetSelected = selected
         ui.btnEditElement.isEnabled = selected
-        ui.btnEditElement.alpha = if (selected) 1f else 0.4f
-    }
-
-    private fun showMoreMenu(anchor: View) {
-        PopupMenu(ui.root.context, anchor).apply {
-            menuInflater.inflate(R.menu.menu_control_more, menu)
-            menu.findItem(R.id.menuDisconnect).isVisible = !offline
-            setOnMenuItemClickListener {
-                when (it.itemId) {
-                    R.id.menuSettings -> callbacks.onSettingsClicked()
-                    R.id.menuDisconnect -> callbacks.onDisconnectClicked()
-                }
-                true
-            }
-            show()
+        tintWidgetButton(selected)
+        ui.btnEditElement.animate().cancel()
+        ui.btnEditElement.animate().alpha(if (selected) 1f else 0.4f).setDuration(150).start()
+        if (selected) {
+            // small "pop" so the user notices that the properties became available
+            ui.btnEditElement.animate().scaleX(1.25f).scaleY(1.25f).setDuration(110)
+                .withEndAction { ui.btnEditElement.animate().scaleX(1f).scaleY(1f).setDuration(140).start() }.start()
         }
     }
 
-    private fun showEditMenu(anchor: View) {
-        PopupMenu(ui.root.context, anchor).apply {
-            menuInflater.inflate(R.menu.menu_edit_more, menu)
-            setOnMenuItemClickListener {
-                when (it.itemId) {
-                    R.id.menuRenameLayout -> callbacks.onRenameLayout()
-                    R.id.menuGridSize -> callbacks.onGridSize()
-                    R.id.menuDeleteLayout -> callbacks.onDeleteLayout()
-                }
-                true
-            }
-            show()
-        }
+    private fun tintWidgetButton(selected: Boolean) {
+        val attr = if (selected) androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorOnSurface
+        ImageViewCompat.setImageTintList(ui.btnEditElement, ColorStateList.valueOf(ThemeManager.color(ui.root.context, attr)))
     }
 }
