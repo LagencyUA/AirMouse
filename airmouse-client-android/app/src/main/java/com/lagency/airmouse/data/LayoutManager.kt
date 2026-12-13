@@ -140,63 +140,17 @@ class LayoutManager private constructor(context: Context) {
         createDefaultLayouts()
     }
 
+    /** Adds the default layouts that are missing (by name). Existing layouts are never touched. */
+    @Synchronized
     fun createDefaultLayouts() {
-        if (allLayouts.any { it.name == "Mouse" }) return
-        
-        val mouseLayout = LayoutData(
-            name = "Mouse",
-            gridWidth = 12,
-            gridHeight = 20,
-            controls = mutableListOf(
-                ControlElement(
-                    id = "mouse_pad",
-                    name = "Mouse Pad",
-                    x = 0, y = 0, width = 12, height = 16,
-                    type = ControlType.MOUSE_PAD
-                ),
-                ControlElement(
-                    id = "btn_mouse_x1",
-                    name = "X1",
-                    x = 0, y = 16, width = 2, height = 2,
-                    type = ControlType.BUTTON,
-                    action = "mouse_button",
-                    payload = gson.toJson(MousePayload(Button = "x1"))
-                ),
-                ControlElement(
-                    id = "btn_mouse_x2",
-                    name = "X2",
-                    x = 0, y = 18, width = 2, height = 2,
-                    type = ControlType.BUTTON,
-                    action = "mouse_button",
-                    payload = gson.toJson(MousePayload(Button = "x2"))
-                ),
-                ControlElement(
-                    id = "btn_lmb",
-                    name = "LMB",
-                    x = 2, y = 16, width = 4, height = 4,
-                    type = ControlType.BUTTON,
-                    action = "mouse_button",
-                    payload = gson.toJson(MousePayload(Button = "left"))
-                ),
-                ControlElement(
-                    id = "btn_mmb",
-                    name = "MMB",
-                    x = 6, y = 16, width = 2, height = 4,
-                    type = ControlType.BUTTON,
-                    action = "mouse_button",
-                    payload = gson.toJson(MousePayload(Button = "middle"))
-                ),
-                ControlElement(
-                    id = "btn_rmb",
-                    name = "RMB",
-                    x = 8, y = 16, width = 4, height = 4,
-                    type = ControlType.BUTTON,
-                    action = "mouse_button",
-                    payload = gson.toJson(MousePayload(Button = "right"))
-                )
-            )
-        )
-        allLayouts.add(mouseLayout)
-        saveToStorage()
+        var added = false
+        DefaultLayouts.all().forEach { default ->
+            if (allLayouts.none { it.name == default.name }) {
+                allLayouts.add(default)
+                added = true
+            }
+        }
+        if (added) saveToStorage()
     }
+
 }
