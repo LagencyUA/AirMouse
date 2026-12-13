@@ -68,9 +68,11 @@ class MousePadHandler(
         const val TAP_MAX_MS = 180L
         const val HOLD_TO_DRAG_MS = 250L
         const val BASE_SCROLL_FACTOR = 1.5f
-        const val PINCH_UNITS_PER_PX = 2.0f   // wheel units per pixel of finger spread
-        const val PINCH_DOMINANCE = 2.5f      // spread must beat the travel of the finger centre by this factor
-        const val SCROLL_START_FACTOR = 0.8f  // centre travel (in touch slops) that starts a scroll
+        const val PINCH_UNITS_PER_PX = 3.5f   // wheel units per pixel of finger spread (laptop-like reach)
+        const val PINCH_DOMINANCE = 1.6f      // spread must beat the travel of the finger centre by this factor
+        const val PINCH_MIN_SLOPS = 1.5f      // ... and be at least this many touch slops
+        const val SCROLL_START_FACTOR = 1.0f  // centre travel (in touch slops) that starts a scroll
+        const val ASSIST_WINDOW_MS = 150L     // first finger must have moved this recently for "click assist"
     }
 
     private val dragRunnable = Runnable {
@@ -131,7 +133,11 @@ class MousePadHandler(
         if (event.pointerCount != 2) return // extra fingers are ignored (3 fingers = layout swipe, handled outside)
 
         twoStartTime = System.currentTimeMillis()
-        if (primaryWasMoving) {
+        // Click assist only while the first finger is actually moving right now. Having moved at some point
+        // earlier must not matter, otherwise a second finger could never start a scroll or a pinch after the
+        // cursor had been moved.
+        val firstFingerMovingNow = primaryWasMoving && event.eventTime - lastSampleTime < ASSIST_WINDOW_MS
+        if (firstFingerMovingNow) {
             // second finger tapped while the first one is moving: left click assist
             assistClick = true
         } else {
@@ -265,9 +271,10 @@ class MousePadHandler(
             val travel = hypot(cx - twoStartCx, cy - twoStartCy)
             val spreadChange = abs(dist - twoStartDist)
             mode = when {
-                // pinch only when the spread clearly dominates; two fingers that drift while the user means to
-                // scroll (or that are simply not perfectly parallel) must not zoom
-                spreadChange > maxOf(slopPx * 2f, travel * PINCH_DOMINANCE) -> Mode.PINCH
+                // Pinch when the spread clearly dominates the movement of the finger centre. Spreading with ONE
+                // moving finger gives a ratio of about 2, both fingers about infinity; parallel scrolling stays
+                // far below 1, so 1.6 separates them while scroll keeps priority for anything unclear.
+                spreadChange > maxOf(slopPx * PINCH_MIN_SLOPS, travel * PINCH_DOMINANCE) -> Mode.PINCH
                 travel > slopPx * SCROLL_START_FACTOR -> Mode.SCROLL
                 else -> return // still undecided
             }

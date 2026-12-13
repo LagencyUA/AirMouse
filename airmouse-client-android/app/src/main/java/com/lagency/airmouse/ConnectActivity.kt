@@ -17,6 +17,7 @@ import com.lagency.airmouse.network.DiscoveredHost
 import com.lagency.airmouse.network.HostDiscovery
 import com.lagency.airmouse.ui.Animations
 import com.lagency.airmouse.ui.ScreenTransitions
+import com.lagency.airmouse.util.Versions
 import com.lagency.airmouse.ui.ThemeManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -151,6 +152,9 @@ class ConnectActivity : AppCompatActivity() {
                         settingsManager.serverIp = ip
                         settingsManager.serverPort = port
                         binding.pinInput.setText("")
+                        if (Versions.isHostOutdated(response.HostVersion)) {
+                            toast("This AirMouse Host is outdated. Pinch zoom and horizontal scroll need host ${Versions.MIN_HOST_VERSION} or newer.")
+                        }
                         ScreenTransitions.start(this@ConnectActivity, ControlActivity.intent(this@ConnectActivity, offline = false))
                     } else {
                         toast("Could not connect: ${response.Message}")
