@@ -23,7 +23,9 @@ import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.LayoutData
 import com.lagency.airmouse.network.ConnectionHolder
 import com.lagency.airmouse.ui.ControlEditorPanel
+import com.lagency.airmouse.ui.Animations
 import com.lagency.airmouse.ui.ControlHeader
+import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.ThemeManager
 import com.lagency.airmouse.ui.dialogs.ActionSheet
 import com.lagency.airmouse.ui.dialogs.LayoutDialogs
@@ -211,13 +213,20 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     // ================================================================== layouts
 
-    private fun switchLayout(name: String, hint: Boolean = true) {
+    /** @param direction +1 / -1 slides the layout in from the right / left, 0 swaps without animation */
+    private fun switchLayout(name: String, hint: Boolean = true, direction: Int = 0) {
         val layout = layoutManager.loadLayout(name) ?: return
         currentLayoutName = name
         settings.selectedLayout = name
-        binding.layoutWorkingArea.setLayout(layout, resetState = true)
         header.setLayoutName(name)
         if (hint) showLayoutHint(name)
+
+        val grid = binding.layoutWorkingArea
+        if (direction != 0 && !isEditMode && grid.isLaidOut) {
+            Animations.swapContent(grid, direction) { grid.setLayout(layout, resetState = true) }
+        } else {
+            grid.setLayout(layout, resetState = true)
+        }
     }
 
     /** Swipe gesture: +1 next, -1 previous (wraps around). */
@@ -227,7 +236,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         val index = names.indexOf(currentLayoutName).coerceAtLeast(0)
         val target = names[(index + direction + names.size) % names.size]
         if (settings.haptics) binding.root.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        switchLayout(target)
+        switchLayout(target, direction = direction)
     }
 
     private fun showLayoutHint(name: String, counter: Boolean = true) {
@@ -256,7 +265,12 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             names = layoutManager.getAllLayoutNames(),
             current = currentLayoutName,
             swipeHint = settings.swipeLayouts,
-            onPick = { if (it != currentLayoutName) switchLayout(it) },
+            onPick = { picked ->
+                if (picked != currentLayoutName) {
+                    val names = layoutManager.getAllLayoutNames()
+                    switchLayout(picked, direction = if (names.indexOf(picked) > names.indexOf(currentLayoutName)) 1 else -1)
+                }
+            },
             onNew = { showNewLayoutDialog() },
             onEdit = { editLayout(it) },
             onDelete = { confirmDeleteLayout(it) }
@@ -264,7 +278,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
     }
 
     override fun onEditClicked() = setEditMode(true)
-    override fun onSettingsClicked() = startActivity(Intent(this, SettingsActivity::class.java))
+    override fun onSettingsClicked() = ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java))
     override fun onDisconnectClicked() = disconnectAndExit()
     override fun onCancelEdit() = requestLeaveEdit()
     override fun onSaveEdit() = saveEdit()
@@ -412,5 +426,10 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         header.setLayoutName(layout.name)
         setEditMode(false, reload = false)
         Snackbar.make(binding.root, "Layout saved", Snackbar.LENGTH_SHORT).show()
+    }
+
+    override fun finish() {
+        super.finish()
+        ScreenTransitions.back(this)
     }
 }

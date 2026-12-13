@@ -12,6 +12,7 @@ import com.lagency.airmouse.data.LayoutManager
 import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.databinding.ActivitySettingsBinding
 import com.lagency.airmouse.ui.Accent
+import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.ThemeManager
 
 class SettingsActivity : AppCompatActivity() {
@@ -196,5 +197,10 @@ class SettingsActivity : AppCompatActivity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        ScreenTransitions.back(this)
     }
 }

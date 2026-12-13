@@ -15,6 +15,8 @@ import com.lagency.airmouse.databinding.ActivityConnectBinding
 import com.lagency.airmouse.network.ConnectionHolder
 import com.lagency.airmouse.network.DiscoveredHost
 import com.lagency.airmouse.network.HostDiscovery
+import com.lagency.airmouse.ui.Animations
+import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.ThemeManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -35,6 +37,11 @@ class ConnectActivity : AppCompatActivity() {
 
         settingsManager = SettingsManager(this)
 
+        if (savedInstanceState == null) {
+            val content = binding.connectContent
+            Animations.staggerIn((0 until content.childCount).map { content.getChildAt(it) })
+        }
+
         binding.ipInput.setText(settingsManager.serverIp ?: "")
         binding.portInput.setText(settingsManager.serverPort.toString())
 
@@ -47,9 +54,9 @@ class ConnectActivity : AppCompatActivity() {
         }
         binding.btnScan.setOnClickListener { scan(userInitiated = true) }
         binding.btnOfflineLayouts.setOnClickListener {
-            startActivity(ControlActivity.intent(this, offline = true))
+            ScreenTransitions.start(this, ControlActivity.intent(this, offline = true))
         }
-        binding.btnConnectSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.btnConnectSettings.setOnClickListener { ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java)) }
 
         // Most of the time the IP is already known: go straight to the PIN.
         if (!settingsManager.serverIp.isNullOrEmpty()) binding.pinInput.requestFocus()
@@ -144,7 +151,7 @@ class ConnectActivity : AppCompatActivity() {
                         settingsManager.serverIp = ip
                         settingsManager.serverPort = port
                         binding.pinInput.setText("")
-                        startActivity(ControlActivity.intent(this@ConnectActivity, offline = false))
+                        ScreenTransitions.start(this@ConnectActivity, ControlActivity.intent(this@ConnectActivity, offline = false))
                     } else {
                         toast("Could not connect: ${response.Message}")
                         networkService.disconnect()

@@ -1,5 +1,6 @@
 package com.lagency.airmouse.ui
 
+import android.animation.AnimatorInflater
 import android.app.Activity
 import android.content.Context
 import android.graphics.Color
@@ -129,7 +130,8 @@ object ControlStyle {
                 )
             )
         )
-        button.stateListAnimator = null
+        // pads keep still; buttons get a tiny press-in animation
+        button.stateListAnimator = if (isPad) null else AnimatorInflater.loadStateListAnimator(ctx, R.animator.control_press)
         button.minHeight = 0
         button.minWidth = 0
         button.minimumHeight = 0

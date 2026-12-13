@@ -57,12 +57,21 @@ class ControlEditorPanel(
 
     // ------------------------------------------------------------------ show / hide
 
-    val isVisible: Boolean get() = ui.root.visibility == View.VISIBLE
+    private var shown = false
+    val isVisible: Boolean get() = shown
 
     fun show(control: ControlElement) {
         updating = true
         current = control
-        ui.root.visibility = View.VISIBLE
+        if (!shown) {
+            shown = true
+            ui.root.animate().cancel()
+            ui.root.visibility = View.VISIBLE
+            // slide up from the bottom edge
+            ui.root.translationY = ui.root.resources.displayMetrics.heightPixels * 0.5f
+            ui.root.animate().translationY(0f).setDuration(260).setStartDelay(0)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        }
 
         ui.spinnerControlType.setSelection(types.indexOf(control.type))
         ui.editControlName.setText(control.name)
@@ -78,8 +87,13 @@ class ControlEditorPanel(
     }
 
     fun hide() {
-        ui.root.visibility = View.GONE
+        if (!shown) return
+        shown = false
         current = null
+        ui.root.animate().cancel()
+        ui.root.animate().translationY(ui.root.height.toFloat().coerceAtLeast(300f)).setStartDelay(0).setDuration(180)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction { if (!shown) ui.root.visibility = View.GONE }.start()
         onHidden()
     }
 
