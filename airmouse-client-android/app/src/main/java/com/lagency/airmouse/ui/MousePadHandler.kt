@@ -18,7 +18,8 @@ import kotlin.math.hypot
  *
  *  one finger        move; tap = left click; press & hold = drag
  *  second finger     tap = right click; while the first finger is moving = left click (assist)
- *  two fingers       vertical + horizontal scroll (soft axis lock) or pinch zoom, decided by what moves first
+ *  two fingers       vertical + horizontal scroll (soft axis lock), or pinch zoom when the fingers clearly
+ *                    spread/close instead of travelling together (scroll wins when it is unclear)
  *
  * Motion is event driven: every touch sample (including the batched history of a MotionEvent) is forwarded
  * with its own timestamp, the host re-times it. Fractional pixels are preserved, scroll is continuous.
@@ -55,7 +56,7 @@ class MousePadHandler(
     private var lastCy = 0f
     private var lastDist = 0f
     private var assistClick = false
-    private var zoomAccumulator = 0f
+    private var zoomActive = false
 
     // per gesture settings (read once on ACTION_DOWN)
     private var slopPx = 0f
@@ -68,7 +69,8 @@ class MousePadHandler(
         const val HOLD_TO_DRAG_MS = 250L
         const val BASE_SCROLL_FACTOR = 1.5f
         const val PINCH_UNITS_PER_PX = 2.0f   // wheel units per pixel of finger spread
-        const val ZOOM_STEP_UNITS = 24f       // send a zoom event once this much has accumulated
+        const val PINCH_DOMINANCE = 2.5f      // spread must beat the travel of the finger centre by this factor
+        const val SCROLL_START_FACTOR = 0.8f  // centre travel (in touch slops) that starts a scroll
     }
 
     private val dragRunnable = Runnable {
@@ -91,6 +93,7 @@ class MousePadHandler(
             MotionEvent.ACTION_CANCEL -> {
                 mainHandler.removeCallbacks(dragRunnable)
                 releaseDrag()
+                endZoom()
                 mode = Mode.NONE
             }
         }
@@ -140,7 +143,6 @@ class MousePadHandler(
         twoStartCx = centerX(event); twoStartCy = centerY(event)
         twoStartDist = spread(event)
         lastCx = twoStartCx; lastCy = twoStartCy; lastDist = twoStartDist
-        zoomAccumulator = 0f
         mode = Mode.TWO_UNDECIDED
     }
 
@@ -154,6 +156,7 @@ class MousePadHandler(
                 button("right", "click")
                 if (haptics) v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             }
+            endZoom()
             if (mode == Mode.TWO_UNDECIDED || mode == Mode.SCROLL || mode == Mode.PINCH) {
                 mode = Mode.MOVE
                 movedEnough = true // lifting the last finger after a two-finger gesture must not click
@@ -182,6 +185,7 @@ class MousePadHandler(
             if (haptics) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         releaseDrag()
+        endZoom()
         mode = Mode.NONE
     }
 
@@ -260,11 +264,17 @@ class MousePadHandler(
         if (mode == Mode.TWO_UNDECIDED) {
             val travel = hypot(cx - twoStartCx, cy - twoStartCy)
             val spreadChange = abs(dist - twoStartDist)
-            if (maxOf(travel, spreadChange) < slopPx) return
-            // Whatever moved more decides the gesture for the rest of the touch.
-            mode = if (spreadChange > travel * 1.2f) Mode.PINCH else Mode.SCROLL
+            mode = when {
+                // pinch only when the spread clearly dominates; two fingers that drift while the user means to
+                // scroll (or that are simply not perfectly parallel) must not zoom
+                spreadChange > maxOf(slopPx * 2f, travel * PINCH_DOMINANCE) -> Mode.PINCH
+                travel > slopPx * SCROLL_START_FACTOR -> Mode.SCROLL
+                else -> return // still undecided
+            }
+            if (mode == Mode.PINCH) beginZoom()
         }
 
+        val time = MotionClock.fromUptime(eventTime)
         when (mode) {
             Mode.SCROLL -> {
                 var dx = cx - lastCx
@@ -272,27 +282,32 @@ class MousePadHandler(
                 // soft axis lock: mostly vertical (or horizontal) movement does not leak into the other axis
                 if (abs(dy) > 2f * abs(dx)) dx = 0f else if (abs(dx) > 2f * abs(dy)) dy = 0f
                 // natural: content follows the fingers (down = wheel up, right = scroll left)
-                sink()?.sendMotion(
-                    MotionClock.fromUptime(eventTime), 0f, 0f,
-                    dy * scrollGain * scrollSign,
-                    -dx * scrollGain * scrollSign
-                )
+                sink()?.sendMotion(time, 0f, 0f, dy * scrollGain * scrollSign, -dx * scrollGain * scrollSign)
             }
 
             Mode.PINCH -> {
-                zoomAccumulator += (dist - lastDist) * PINCH_UNITS_PER_PX * (scrollGain / BASE_SCROLL_FACTOR)
-                if (abs(zoomAccumulator) >= ZOOM_STEP_UNITS) {
-                    val units = zoomAccumulator.toInt()
-                    zoomAccumulator -= units
-                    // spreading the fingers zooms in (wheel up); the host sends Ctrl+wheel atomically
-                    sink()?.post("mouse_zoom", "{\"Scroll\":$units}")
-                }
+                // Laptop-touchpad style: Ctrl is held on the host while the spread streams in as fine wheel
+                // deltas (spreading = wheel up = zoom in), so zooming is continuous, not Ctrl +/- steps.
+                val units = (dist - lastDist) * PINCH_UNITS_PER_PX * (scrollGain / BASE_SCROLL_FACTOR)
+                sink()?.sendMotion(time, 0f, 0f, units)
             }
 
             else -> {}
         }
 
         lastCx = cx; lastCy = cy; lastDist = dist
+    }
+
+    private fun beginZoom() {
+        if (zoomActive) return
+        zoomActive = true
+        sink()?.post("zoom_begin", "{}")
+    }
+
+    private fun endZoom() {
+        if (!zoomActive) return
+        zoomActive = false
+        sink()?.post("zoom_end", "{}")
     }
 
     private fun centerX(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2f

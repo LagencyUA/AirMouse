@@ -45,19 +45,54 @@ namespace AirMouse_Host.input
             Ingress.AddRelative(0, 0, 0, delta, player.NowMs);
         }
 
-        /// <summary>
-        /// Pinch zoom: Ctrl + wheel. Ctrl down, wheel and Ctrl up go out in ONE SendInput call, so Ctrl can never
-        /// get stuck and can never be released before the wheel event it belongs to.
-        /// </summary>
-        public void Zoom(int delta)
+        // ---- pinch zoom -------------------------------------------------------------------------------
+        // Like a laptop touchpad: Ctrl is held for the whole pinch while the finger spread arrives as a
+        // continuous stream of small wheel deltas (through the same jitter buffer as scrolling), so apps zoom
+        // smoothly instead of in Ctrl+'+' / Ctrl+'-' steps.
+
+        private readonly object zoomLock = new();
+        private bool zoomHeld;
+        private int zoomGeneration;
+
+        public void BeginZoom()
         {
-            if (delta == 0) return;
-            player.Flush();
-            var buf = new NativeInput.INPUT[3];
-            buf[0] = NativeInput.Key(0x11, 0x1D, 0);
-            buf[1] = NativeInput.Mouse(0, 0, unchecked((uint)delta), NativeInput.MOUSEEVENTF_WHEEL);
-            buf[2] = NativeInput.Key(0x11, 0x1D, NativeInput.KEYEVENTF_KEYUP);
-            NativeInput.Send(buf, 3);
+            lock (zoomLock)
+            {
+                zoomGeneration++; // cancels a release that is still pending from the previous pinch
+                if (zoomHeld) return;
+                player.Flush();
+                SendCtrl(false);
+                zoomHeld = true;
+            }
+        }
+
+        /// <summary>
+        /// Ctrl is released only after the wheel samples still waiting in the jitter buffer have been played,
+        /// otherwise the last part of the pinch would turn into a normal scroll.
+        /// </summary>
+        public void EndZoom()
+        {
+            int generation;
+            lock (zoomLock) generation = zoomGeneration;
+
+            int wait = (int)player.CurrentDelayMs + 60;
+            Task.Delay(wait).ContinueWith(_ =>
+            {
+                lock (zoomLock)
+                {
+                    if (!zoomHeld || zoomGeneration != generation) return;
+                    player.Flush();
+                    SendCtrl(true);
+                    zoomHeld = false;
+                }
+            });
+        }
+
+        private static void SendCtrl(bool up)
+        {
+            var buf = new NativeInput.INPUT[1];
+            buf[0] = NativeInput.Key(0x11, 0x1D, up ? NativeInput.KEYEVENTF_KEYUP : 0);
+            NativeInput.Send(buf, 1);
         }
 
         void IMotionSink.Emit(int dx, int dy, int wheel, int hwheel)
@@ -119,6 +154,15 @@ namespace AirMouse_Host.input
         /// <summary>Release anything the phone left pressed (drag in progress when the link dropped).</summary>
         public void ReleaseAll()
         {
+            lock (zoomLock)
+            {
+                if (zoomHeld)
+                {
+                    SendCtrl(true);
+                    zoomHeld = false;
+                }
+            }
+
             uint[] ups =
             {
                 NativeInput.MOUSEEVENTF_LEFTUP, NativeInput.MOUSEEVENTF_RIGHTUP, NativeInput.MOUSEEVENTF_MIDDLEUP,

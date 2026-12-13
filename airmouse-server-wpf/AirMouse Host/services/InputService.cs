@@ -53,12 +53,12 @@ namespace AirMouse_Host.services
                         if (d != null) Mouse.HScroll(d.Scroll.GetValueOrDefault());
                         break;
                     }
-                    case "mouse_zoom":
-                    {
-                        var d = JsonSerializer.Deserialize<MousePayload>(payload, JsonOptions);
-                        if (d != null) Mouse.Zoom(d.Scroll.GetValueOrDefault());
+                    case "zoom_begin":
+                        Mouse.BeginZoom();
                         break;
-                    }
+                    case "zoom_end":
+                        Mouse.EndZoom();
+                        break;
                     case "key_press":
                         HandleKey(payload);
                         break;
