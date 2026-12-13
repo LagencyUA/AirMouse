@@ -205,6 +205,8 @@ class ControlEditorPanel(
         ui.sectionLabel.visibility = if (button) View.VISIBLE else View.GONE
         ui.sectionAction.visibility = if (button) View.VISIBLE else View.GONE
         ui.sectionSensitivity.visibility = if (type == ControlType.MOUSE_PAD || type == ControlType.GYRO_MOUSE) View.VISIBLE else View.GONE
+        // scroll / zoom only exist on the touchpad; the gyro pointer has just movement sensitivity
+        ui.groupScrollSensitivity.visibility = if (type == ControlType.MOUSE_PAD) View.VISIBLE else View.GONE
     }
 
     private fun refreshModifierOption() {
