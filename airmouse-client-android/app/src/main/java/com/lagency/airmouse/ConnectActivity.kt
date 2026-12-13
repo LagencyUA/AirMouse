@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
@@ -44,7 +45,7 @@ class ConnectActivity : AppCompatActivity() {
                 true
             } else false
         }
-        binding.btnScan.setOnClickListener { scan() }
+        binding.btnScan.setOnClickListener { scan(userInitiated = true) }
         binding.btnOfflineLayouts.setOnClickListener {
             startActivity(ControlActivity.intent(this, offline = true))
         }
@@ -60,12 +61,7 @@ class ConnectActivity : AppCompatActivity() {
             recreate()
             return
         }
-        if (networkService.isConnected()) {
-            setStatus("Connected")
-        } else {
-            setStatus("Disconnected")
-            scan()
-        }
+        if (!networkService.isConnected()) scan()
     }
 
     override fun onPause() {
@@ -78,7 +74,7 @@ class ConnectActivity : AppCompatActivity() {
         val pin = binding.pinInput.text.toString().trim()
 
         if (ip.isEmpty() || pin.isEmpty()) {
-            setStatus(if (ip.isEmpty()) "Enter the computer's IP (or tap a computer above)" else "Enter the PIN from the host's tray menu")
+            toast(if (ip.isEmpty()) "Enter the computer's IP (or tap a computer above)" else "Enter the PIN from the host's tray menu")
             if (ip.isEmpty()) binding.ipInput.requestFocus() else binding.pinInput.requestFocus()
             return
         }
@@ -88,28 +84,26 @@ class ConnectActivity : AppCompatActivity() {
         connectToServer(ip, port, pin)
     }
 
-    private fun scan() {
+    private fun scan(userInitiated: Boolean = false) {
         scanJob?.cancel()
         val port = binding.portInput.text.toString().trim().toIntOrNull() ?: settingsManager.serverPort
-        binding.txtNoHosts.visibility = View.VISIBLE
-        binding.txtNoHosts.text = "Looking for computers running AirMouse Host…"
         binding.btnScan.isEnabled = false
+        binding.btnScan.text = "Scanning…"
 
         scanJob = lifecycleScope.launch {
             val hosts = HostDiscovery.scan(this@ConnectActivity, port)
             binding.btnScan.isEnabled = true
+            binding.btnScan.text = "Scan"
             showHosts(hosts)
+            if (hosts.isEmpty() && userInitiated) {
+                toast("No computers found. Enter the IP manually (a firewall or guest Wi-Fi can hide hosts).")
+            }
         }
     }
 
     private fun showHosts(hosts: List<DiscoveredHost>) {
         binding.chipHosts.removeAllViews()
-        if (hosts.isEmpty()) {
-            binding.txtNoHosts.visibility = View.VISIBLE
-            binding.txtNoHosts.text = "None found. Enter the IP manually (firewall or guest Wi-Fi can hide hosts)."
-            return
-        }
-        binding.txtNoHosts.visibility = View.GONE
+        if (hosts.isEmpty()) return
 
         hosts.forEach { host ->
             val chip = Chip(this).apply {
@@ -131,9 +125,7 @@ class ConnectActivity : AppCompatActivity() {
         if (focusPin) binding.pinInput.requestFocus()
     }
 
-    private fun setStatus(text: String) {
-        binding.statusText.text = text
-    }
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun setBusy(busy: Boolean) {
         binding.connectButton.isEnabled = !busy
@@ -143,30 +135,26 @@ class ConnectActivity : AppCompatActivity() {
     private fun connectToServer(ip: String, port: Int, pin: String) {
         lifecycleScope.launch {
             setBusy(true)
-            setStatus("Connecting to $ip:$port…")
 
             val connected = networkService.connect(applicationContext, ip, port)
             if (connected) {
-                setStatus("Authenticating…")
-
                 val response = networkService.authenticate(pin, Build.MODEL)
                 if (response != null) {
                     if (response.Success) {
                         settingsManager.serverIp = ip
                         settingsManager.serverPort = port
                         binding.pinInput.setText("")
-                        setStatus("Connected")
                         startActivity(ControlActivity.intent(this@ConnectActivity, offline = false))
                     } else {
-                        setStatus("Could not connect: ${response.Message}")
+                        toast("Could not connect: ${response.Message}")
                         networkService.disconnect()
                     }
                 } else {
-                    setStatus("No response from the computer")
+                    toast("No response from the computer")
                     networkService.disconnect()
                 }
             } else {
-                setStatus("Connection failed. Is AirMouse Host running and on the same Wi-Fi?")
+                toast("Connection failed. Is AirMouse Host running and on the same Wi-Fi?")
             }
             setBusy(false)
         }
