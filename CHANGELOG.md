@@ -22,11 +22,15 @@
 - Single-pass JSON parsing, no per-packet debug logging, SendInput batching.
 
 ### Client (Android) - touchpad
-- Two-finger gestures decided by what moves first: vertical + horizontal scroll (soft axis lock) or pinch zoom (Ctrl+wheel on the host). A quiet two-finger tap is still a right click.
-- Host protocol: optional horizontal-wheel counter in the motion packet (older hosts ignore it), `mouse_zoom` / `mouse_hscroll` actions.
+- Two-finger gestures: vertical + horizontal scroll (soft axis lock) or pinch zoom. Scroll has priority; pinch is chosen only when the finger spread clearly beats the movement of the finger centre. A quiet two-finger tap is still a right click.
+- Pinch zoom works like a laptop touchpad: Ctrl is held on the host for the whole pinch and the spread streams in as fine wheel deltas through the jitter buffer (continuous zoom instead of Ctrl +/- steps). Ctrl is released only after the buffered samples were played and on session end.
+- Host protocol: optional horizontal-wheel counter in the motion packet (older hosts ignore it), `mouse_hscroll`, `zoom_begin` / `zoom_end` actions.
+- The gyro pointer no longer offers a (useless) scroll/zoom sensitivity.
 
 ### Client (Android) - layouts and top bar
-- Slim top bar: layout switcher (bottom sheet) | status pill | edit | more. Edit mode has its own row: cancel | title | add widget | properties | layout options | save.
+- Bubble top bar: three floating bubbles instead of a crowded bar - back/disconnect (left), layout name with status (middle), tools (right). Tools pops out a tray of round buttons (edit layout, settings, disconnect) with a staggered animation.
+- Layout name opens the layout sheet; every layout has quick actions: edit (switch + enter edit mode) and delete.
+- Edit mode: cancel (left) | one pill with add widget, widget properties (lights up when a widget is selected), layout settings (middle) | Save (right). Layout settings is a sheet with large rows: rename, grid size, delete. No drop-down menus.
 - Switch layouts by swiping sideways: three fingers anywhere, or two fingers outside the touchpad (can be turned off in settings). Layouts keep your order (no longer alphabetical).
 - Layouts and settings are reachable without a connection ("Layouts (no connection needed)" on the connect screen); nothing is sent while offline.
 - Grid columns/rows can be chosen when creating a layout and changed later (layout options > Grid size); widgets that no longer fit are moved or shrunk.
@@ -34,6 +38,11 @@
 - Custom icon set that says what each button does; tooltips on the top bar buttons.
 - Widget properties panel rebuilt: Apply/Delete always visible, layer stepper with working "-" / "+" (they were invisible), auto repeat.
 - Rename is applied on Save and discarded with Cancel; back closes the property panel first.
+
+### Client (Android) - look and feel
+- New app icon (adaptive, with a monochrome layer for themed icons).
+- Start screen: status labels removed, messages are toasts; scanning is shown on the Scan button.
+- Animations: slide/fade screen transitions, layout switching slides in the swipe direction, bubbles pop and cross-fade between modes, property panel slides, press feedback on buttons, connect screen entrance.
 
 ### Client (Android) - keyboard
 - The hidden keyboard buffer is wiped (and the IME restarted) when the keyboard is hidden or deselected, when the layout is switched, when a modifier is toggled, after a key combination and after Enter. Combos never leave text in the field; combo mode uses a no-suggestions input type.
