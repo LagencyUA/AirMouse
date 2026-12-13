@@ -85,10 +85,11 @@ class ControlHeader(
         trayOpen = true
         ui.trayScrim.visibility = View.VISIBLE
 
-        // the layout name makes room
-        ui.pillLayoutName.isClickable = false
+        // The layout name makes room. It must become INVISIBLE, not just transparent: a view with a tooltip
+        // keeps consuming touches even when it is not clickable, which used to cover the tray buttons.
         ui.pillLayoutName.animate().cancel()
-        ui.pillLayoutName.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setDuration(140).start()
+        ui.pillLayoutName.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).setStartDelay(0).setDuration(140)
+            .withEndAction { if (trayOpen) ui.pillLayoutName.visibility = View.INVISIBLE }.start()
 
         ui.trayTools.visibility = View.VISIBLE
         // bubbles pop out one after another, starting with the one next to the tools button
@@ -125,8 +126,8 @@ class ControlHeader(
         }
         if (!animate || buttons.isEmpty()) ui.trayTools.visibility = View.INVISIBLE
 
-        ui.pillLayoutName.isClickable = true
         ui.pillLayoutName.animate().cancel()
+        ui.pillLayoutName.visibility = View.VISIBLE
         ui.pillLayoutName.animate().alpha(1f).scaleX(1f).scaleY(1f)
             .setStartDelay(if (animate) 80 else 0).setDuration(if (animate) 180 else 0).start()
         swapToolsIcon(open = false)
