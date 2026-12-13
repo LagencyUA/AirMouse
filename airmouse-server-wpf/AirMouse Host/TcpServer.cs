@@ -16,7 +16,7 @@ namespace AirMouse_Host
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         private const int AuthTimeoutMs = 5000;
-        private const long IdleTimeoutMs = 15000; // client pings every few seconds on TCP and UDP
+        private const long IdleTimeoutMs = 45000; // client pings every few seconds on TCP and UDP; generous so a locked phone survives short stalls
 
         private TcpListener? server;
         private readonly AuthManager auth;
@@ -181,7 +181,8 @@ namespace AirMouse_Host
                         Message = "connected",
                         Token = session.Token,
                         UdpPort = udp.IsRunning ? udp.Port : 0,
-                        HostName = Environment.MachineName
+                        HostName = Environment.MachineName,
+                        HostVersion = typeof(TcpServer).Assembly.GetName().Version?.ToString(3)
                     };
 
                     currentSession = session;

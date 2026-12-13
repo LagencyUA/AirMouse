@@ -15,5 +15,8 @@ namespace AirMouse_Host.models
         public int UdpPort { get; set; }
 
         public string? HostName { get; set; }
+
+        /// <summary>Host version (major.minor.patch). The client warns when it is older than what it needs.</summary>
+        public string? HostVersion { get; set; }
     }
 }
