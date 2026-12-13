@@ -24,6 +24,7 @@ class ControlHeader(
     interface Callbacks {
         fun onBackClicked()
         fun onLayoutNameClicked()
+        fun onTipsClicked()
         fun onEditClicked()
         fun onSettingsClicked()
         fun onDisconnectClicked()
@@ -46,6 +47,7 @@ class ControlHeader(
         ui.btnTools.setOnClickListener { if (trayOpen) collapseTools() else expandTools() }
         ui.trayScrim.setOnClickListener { collapseTools() }
 
+        ui.btnToolTips.setOnClickListener { collapseTools(); callbacks.onTipsClicked() }
         ui.btnToolEdit.setOnClickListener { collapseTools(); callbacks.onEditClicked() }
         ui.btnToolSettings.setOnClickListener { collapseTools(); callbacks.onSettingsClicked() }
         ui.btnToolDisconnect.setOnClickListener { collapseTools(); callbacks.onDisconnectClicked() }
@@ -78,7 +80,7 @@ class ControlHeader(
     // ------------------------------------------------------------------ tools tray
 
     private fun trayButtons(): List<View> =
-        listOf(ui.btnToolEdit, ui.btnToolSettings, ui.btnToolDisconnect).filter { it.visibility == View.VISIBLE }
+        listOf(ui.btnToolTips, ui.btnToolEdit, ui.btnToolSettings, ui.btnToolDisconnect).filter { it.visibility == View.VISIBLE }
 
     fun expandTools() {
         if (trayOpen || editMode) return

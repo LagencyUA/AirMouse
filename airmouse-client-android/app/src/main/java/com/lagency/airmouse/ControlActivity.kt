@@ -31,6 +31,7 @@ import com.lagency.airmouse.ui.dialogs.ActionSheet
 import com.lagency.airmouse.ui.dialogs.LayoutDialogs
 import com.lagency.airmouse.ui.dialogs.LayoutPickerSheet
 import com.lagency.airmouse.ui.dialogs.SheetAction
+import com.lagency.airmouse.ui.tips.TipsDialog
 import com.lagency.airmouse.util.Json
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.combine
@@ -64,6 +65,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
     private var editSnapshot: String? = null
     private var editOriginalName: String? = null
     private var activeDialog: AlertDialog? = null
+    private var tipsDialog: android.app.Dialog? = null
     private var appliedThemeVersion = 0
     private var lastBackPress = 0L
 
@@ -111,6 +113,11 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         renderStatus(networkService.usingUdp.value, networkService.rtt.value)
         header.playEntrance()
 
+        // First time in the working area: the gesture tips must be seen (swiped through) once.
+        if (!offline && !settings.tipsSeen) {
+            binding.root.post { showTips(firstRun = true) }
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = handleBack()
         })
@@ -137,6 +144,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     override fun onDestroy() {
         activeDialog?.dismiss()
+        tipsDialog?.dismiss()
         super.onDestroy()
     }
 
@@ -277,6 +285,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         )
     }
 
+    override fun onTipsClicked() = showTips(firstRun = false)
     override fun onEditClicked() = setEditMode(true)
     override fun onSettingsClicked() = ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java))
     override fun onDisconnectClicked() = disconnectAndExit()
@@ -360,6 +369,11 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun showTips(firstRun: Boolean) {
+        if (tipsDialog?.isShowing == true) return
+        tipsDialog = TipsDialog.show(this, firstRun) { if (firstRun) settings.tipsSeen = true }
     }
 
     private fun showNewLayoutDialog() {

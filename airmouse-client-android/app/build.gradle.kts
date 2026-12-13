@@ -59,6 +59,7 @@ dependencies {
 
     // UI Components
     implementation(libs.material)
+    implementation("androidx.viewpager2:viewpager2:1.1.0") // swipeable tips (also pulled in by material)
     implementation(libs.androidx.constraintlayout)
 
     testImplementation(libs.junit)
