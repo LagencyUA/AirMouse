@@ -6,11 +6,17 @@ using System.Net.Sockets;
 using System.Text;
 using AirMouse_Host;
 using AirMouse_Host.models;
+using AirMouse_Host.input;
+using System.Runtime.InteropServices;
 
 class Smoke
 {
     static async Task Main()
     {
+        // Win32 struct layout (x64): POINTER_INFO 96, POINTER_TOUCH_INFO 144, POINTER_TYPE_INFO 152
+        Console.WriteLine($"struct sizes: info={Marshal.SizeOf<PinchInjector.POINTER_INFO>()} touch={Marshal.SizeOf<PinchInjector.POINTER_TOUCH_INFO>()} typeinfo={Marshal.SizeOf<PinchInjector.POINTER_TYPE_INFO>()} (expected 96/144/152)");
+        using (var p = new PinchInjector()) Console.WriteLine($"synthetic touch device available here: {p.IsAvailable} (expected False off Windows)");
+
         var settings = new AppSettings { Port = 5123 };
         var auth = new AuthManager(settings);
         var server = new TcpServer(settings, auth);

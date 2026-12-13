@@ -6,6 +6,8 @@
     <RootNamespace>AirMouse_Host</RootNamespace>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- physical pixels everywhere: required for pinch injection and correct on mixed-DPI multi-monitor setups -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Single place for the host version (shown in the tray menu and in the exe properties) -->
     <Version>1.2.0</Version>

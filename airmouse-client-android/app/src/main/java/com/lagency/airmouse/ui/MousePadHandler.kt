@@ -68,7 +68,7 @@ class MousePadHandler(
         const val TAP_MAX_MS = 180L
         const val HOLD_TO_DRAG_MS = 250L
         const val BASE_SCROLL_FACTOR = 1.5f
-        const val PINCH_UNITS_PER_PX = 3.5f   // wheel units per pixel of finger spread (laptop-like reach)
+        const val PINCH_UNITS_PER_PX = 8.0f   // quarter screen pixels of finger spread per phone pixel (= 2 px, laptop-like reach)
         const val PINCH_DOMINANCE = 1.6f      // spread must beat the travel of the finger centre by this factor
         const val PINCH_MIN_SLOPS = 1.5f      // ... and be at least this many touch slops
         const val SCROLL_START_FACTOR = 1.0f  // centre travel (in touch slops) that starts a scroll
@@ -293,8 +293,8 @@ class MousePadHandler(
             }
 
             Mode.PINCH -> {
-                // Laptop-touchpad style: Ctrl is held on the host while the spread streams in as fine wheel
-                // deltas (spreading = wheel up = zoom in), so zooming is continuous, not Ctrl +/- steps.
+                // The spread streams to the host as a continuous value (1 unit = 1/4 screen pixel). The host turns it
+                // into a real two-finger touch gesture (native smooth pinch); spreading = zoom in.
                 val units = (dist - lastDist) * PINCH_UNITS_PER_PX * (scrollGain / BASE_SCROLL_FACTOR)
                 sink()?.sendMotion(time, 0f, 0f, units)
             }

@@ -46,29 +46,49 @@ namespace AirMouse_Host.input
         }
 
         // ---- pinch zoom -------------------------------------------------------------------------------
-        // Like a laptop touchpad: Ctrl is held for the whole pinch while the finger spread arrives as a
-        // continuous stream of small wheel deltas (through the same jitter buffer as scrolling), so apps zoom
-        // smoothly instead of in Ctrl+'+' / Ctrl+'-' steps.
+        // Preferred: a real two-finger touch gesture injected through the synthetic pointer API (PinchInjector),
+        // so apps zoom natively and smoothly. The finger spread arrives as "wheel" units on the motion channel
+        // (1 unit = 1/4 screen pixel) and goes through the same jitter buffer as scrolling.
+        // Fallback for Windows without that API: Ctrl is held and the units become fine wheel deltas.
 
+        private enum ZoomMode { None, Touch, CtrlWheel }
+
+        private const double UnitsPerPixel = 4.0;
+        private const double WheelPerUnit = 7.0 / 16.0; // fallback: 8 units per phone pixel -> 3.5 wheel units
+
+        private readonly PinchInjector pinch = new();
         private readonly object zoomLock = new();
-        private bool zoomHeld;
+        private ZoomMode zoomMode = ZoomMode.None;
         private int zoomGeneration;
+        private double wheelRemainder;
+
+        public bool NativePinchAvailable => pinch.IsAvailable;
 
         public void BeginZoom()
         {
+            player.Flush(); // never while holding zoomLock: Emit (emitLock) takes zoomLock, Flush takes emitLock
+
             lock (zoomLock)
             {
                 zoomGeneration++; // cancels a release that is still pending from the previous pinch
-                if (zoomHeld) return;
-                player.Flush();
-                SendCtrl(false);
-                zoomHeld = true;
+                if (zoomMode != ZoomMode.None) return;
+
+                if (pinch.Begin())
+                {
+                    zoomMode = ZoomMode.Touch;
+                }
+                else
+                {
+                    SendCtrl(false);
+                    zoomMode = ZoomMode.CtrlWheel;
+                    wheelRemainder = 0;
+                }
             }
         }
 
         /// <summary>
-        /// Ctrl is released only after the wheel samples still waiting in the jitter buffer have been played,
-        /// otherwise the last part of the pinch would turn into a normal scroll.
+        /// The gesture ends only after the samples still waiting in the jitter buffer were played, otherwise the
+        /// last part of the pinch would be lost (touch) or turn into a normal scroll (Ctrl fallback).
         /// </summary>
         public void EndZoom()
         {
@@ -78,14 +98,44 @@ namespace AirMouse_Host.input
             int wait = (int)player.CurrentDelayMs + 60;
             Task.Delay(wait).ContinueWith(_ =>
             {
+                player.Flush();
                 lock (zoomLock)
                 {
-                    if (!zoomHeld || zoomGeneration != generation) return;
-                    player.Flush();
-                    SendCtrl(true);
-                    zoomHeld = false;
+                    if (zoomMode == ZoomMode.None || zoomGeneration != generation) return;
+                    FinishZoomLocked();
                 }
             });
+        }
+
+        private void FinishZoomLocked()
+        {
+            if (zoomMode == ZoomMode.Touch) pinch.End();
+            else if (zoomMode == ZoomMode.CtrlWheel) SendCtrl(true);
+            zoomMode = ZoomMode.None;
+        }
+
+        /// <summary>Called by the player for every wheel delta while a pinch is active.</summary>
+        private void ApplyZoom(int units)
+        {
+            lock (zoomLock)
+            {
+                if (zoomMode == ZoomMode.Touch)
+                {
+                    pinch.Update(units / UnitsPerPixel);
+                }
+                else if (zoomMode == ZoomMode.CtrlWheel)
+                {
+                    wheelRemainder += units * WheelPerUnit;
+                    int wheel = (int)wheelRemainder;
+                    wheelRemainder -= wheel;
+                    if (wheel != 0)
+                    {
+                        var buf = new NativeInput.INPUT[1];
+                        buf[0] = NativeInput.Mouse(0, 0, unchecked((uint)wheel), NativeInput.MOUSEEVENTF_WHEEL);
+                        NativeInput.Send(buf, 1);
+                    }
+                }
+            }
         }
 
         private static void SendCtrl(bool up)
@@ -97,6 +147,14 @@ namespace AirMouse_Host.input
 
         void IMotionSink.Emit(int dx, int dy, int wheel, int hwheel)
         {
+            // while a pinch is active the "wheel" channel carries the finger spread, not a scroll
+            int zoomUnits = 0;
+            if (wheel != 0 && zoomMode != ZoomMode.None)
+            {
+                zoomUnits = wheel;
+                wheel = 0;
+            }
+
             int n = 0;
             if (dx != 0 || dy != 0)
                 emitBuffer[n++] = NativeInput.Mouse(dx, dy, 0, NativeInput.MOUSEEVENTF_MOVE);
@@ -105,6 +163,8 @@ namespace AirMouse_Host.input
             if (hwheel != 0)
                 emitBuffer[n++] = NativeInput.Mouse(0, 0, unchecked((uint)hwheel), NativeInput.MOUSEEVENTF_HWHEEL);
             NativeInput.Send(emitBuffer, n);
+
+            if (zoomUnits != 0) ApplyZoom(zoomUnits);
         }
 
         public void Click(string? button, string? state)
@@ -156,11 +216,7 @@ namespace AirMouse_Host.input
         {
             lock (zoomLock)
             {
-                if (zoomHeld)
-                {
-                    SendCtrl(true);
-                    zoomHeld = false;
-                }
+                if (zoomMode != ZoomMode.None) FinishZoomLocked();
             }
 
             uint[] ups =
@@ -178,6 +234,14 @@ namespace AirMouse_Host.input
             }
         }
 
-        public void Dispose() => player.Dispose();
+        public void Dispose()
+        {
+            lock (zoomLock)
+            {
+                if (zoomMode != ZoomMode.None) FinishZoomLocked();
+            }
+            pinch.Dispose();
+            player.Dispose();
+        }
     }
 }
