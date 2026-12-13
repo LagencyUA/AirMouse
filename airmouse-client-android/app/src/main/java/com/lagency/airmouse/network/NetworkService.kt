@@ -42,6 +42,10 @@ class NetworkService : InputSink {
     private val _usingUdp = MutableStateFlow(false)
     val usingUdp: StateFlow<Boolean> = _usingUdp
 
+    private val _connected = MutableStateFlow(false)
+    /** True from a successful login until the connection ends (for any reason). */
+    val connected: StateFlow<Boolean> = _connected
+
     var hostName: String? = null
         private set
 
@@ -63,6 +67,7 @@ class NetworkService : InputSink {
         } ?: return null
 
         if (parsed.Success) {
+            _connected.value = true
             hostName = parsed.HostName
             val address = client.remoteAddress
             if (address != null) {
@@ -99,6 +104,7 @@ class NetworkService : InputSink {
 
     suspend fun disconnect() {
         isIntentionalDisconnect = true
+        _connected.value = false
         motion.stop()
         _rtt.value = -1
         _usingUdp.value = false
@@ -133,9 +139,15 @@ class NetworkService : InputSink {
         } catch (e: Exception) {
             if (!isIntentionalDisconnect) emitLost()
         } finally {
+            _connected.value = false
             motion.stop()
             releaseWifiLock()
         }
+    }
+
+    /** Tells the open screens (control screen) that the connection was ended locally, e.g. from the notification. */
+    suspend fun announceDisconnected(message: String) {
+        _messages.emit(gson.toJson(mapOf("Type" to "system", "Action" to "disconnect", "Message" to message)))
     }
 
     private suspend fun emitLost() {

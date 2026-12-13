@@ -1,13 +1,17 @@
 package com.lagency.airmouse
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.lagency.airmouse.data.SettingsManager
@@ -28,6 +32,14 @@ class ConnectActivity : AppCompatActivity() {
     private val networkService = ConnectionHolder.networkService
     private var scanJob: Job? = null
     private var appliedThemeVersion = 0
+    private var pendingConnect: (() -> Unit)? = null
+
+    // Android 13+: the notification that keeps the connection alive needs a runtime permission.
+    // The user may refuse; the connection works either way, we just continue.
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingConnect?.invoke()
+        pendingConnect = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,7 +101,20 @@ class ConnectActivity : AppCompatActivity() {
 
         val port = binding.portInput.text.toString().trim().toIntOrNull() ?: 5000
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(binding.root.windowToken, 0)
-        connectToServer(ip, port, pin)
+        ensureNotificationPermission { connectToServer(ip, port, pin) }
+    }
+
+    private fun ensureNotificationPermission(then: () -> Unit) {
+        val needed = Build.VERSION.SDK_INT >= 33 && settingsManager.keepConnectionAlive &&
+            !settingsManager.notificationPermissionAsked &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needed) {
+            settingsManager.notificationPermissionAsked = true
+            pendingConnect = then
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            then()
+        }
     }
 
     private fun scan(userInitiated: Boolean = false) {
@@ -151,6 +176,7 @@ class ConnectActivity : AppCompatActivity() {
                     if (response.Success) {
                         settingsManager.serverIp = ip
                         settingsManager.serverPort = port
+                        if (settingsManager.keepConnectionAlive) ConnectionService.start(applicationContext)
                         binding.pinInput.setText("")
                         if (Versions.isHostOutdated(response.HostVersion)) {
                             toast("This AirMouse Host is outdated. Pinch zoom and horizontal scroll need host ${Versions.MIN_HOST_VERSION} or newer.")

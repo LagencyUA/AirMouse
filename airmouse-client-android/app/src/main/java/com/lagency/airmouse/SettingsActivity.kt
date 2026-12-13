@@ -1,6 +1,10 @@
 package com.lagency.airmouse
 
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
@@ -160,6 +164,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchSwipe.isChecked = settings.swipeLayouts
         binding.switchSwipe.setOnCheckedChangeListener { _, on -> settings.swipeLayouts = on }
 
+        binding.switchKeepAlive.isChecked = settings.keepConnectionAlive
+        binding.switchKeepAlive.setOnCheckedChangeListener { _, on -> settings.keepConnectionAlive = on }
+        binding.btnBattery.setOnClickListener { requestBatteryExemption() }
+
         binding.switchKeepOn.isChecked = settings.keepScreenOn
         binding.switchKeepOn.setOnCheckedChangeListener { _, on -> settings.keepScreenOn = on }
 
@@ -176,6 +184,19 @@ class SettingsActivity : AppCompatActivity() {
             val level = value.toInt().coerceIn(0, 3)
             settings.acceleration = level
             binding.txtAccel.text = "Pointer acceleration: ${labels[level]}"
+        }
+    }
+
+    private fun requestBatteryExemption() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, "Already allowed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 

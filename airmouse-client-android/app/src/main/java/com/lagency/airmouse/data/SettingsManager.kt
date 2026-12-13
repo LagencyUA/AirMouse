@@ -71,6 +71,21 @@ class SettingsManager(context: Context) {
         get() = prefs.getInt(KEY_ACCEL, 0)
         set(value) = prefs.edit().putInt(KEY_ACCEL, value).apply()
 
+    /** Foreground service + notification that keeps the connection alive while the screen is off. */
+    var keepConnectionAlive: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_ALIVE, true)
+        set(value) = prefs.edit().putBoolean(KEY_KEEP_ALIVE, value).apply()
+
+    /** The notification permission prompt is shown once, not on every connect. */
+    var notificationPermissionAsked: Boolean
+        get() = prefs.getBoolean(KEY_NOTIF_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOTIF_ASKED, value).apply()
+
+    /** The first-connection gesture tips were completed. */
+    var tipsSeen: Boolean
+        get() = prefs.getBoolean(KEY_TIPS_SEEN, false)
+        set(value) = prefs.edit().putBoolean(KEY_TIPS_SEEN, value).apply()
+
     /** Space between widgets in dp (0..8). */
     var widgetGap: Int
         get() = prefs.getInt(KEY_WIDGET_GAP, 3)
@@ -104,6 +119,9 @@ class SettingsManager(context: Context) {
         private const val KEY_ACCEL = "acceleration"
         private const val KEY_THEME_VERSION = "theme_version"
         private const val KEY_WIDGET_GAP = "widget_gap"
+        private const val KEY_KEEP_ALIVE = "keep_alive"
+        private const val KEY_NOTIF_ASKED = "notification_permission_asked"
+        private const val KEY_TIPS_SEEN = "tips_seen"
         private const val KEY_SWIPE_LAYOUTS = "swipe_layouts"
     }
 }
