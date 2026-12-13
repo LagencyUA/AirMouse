@@ -63,7 +63,7 @@ class GridSnapLayout @JvmOverloads constructor(
 
     // ---------------------------------------------------------------- helpers
 
-    private val keyHandler by lazy {
+    private val keyHandler: KeyHandler by lazy {
         KeyHandler(
             send = { action, payload -> inputSink?.post(action, payload) },
             onActivationChanged = { id, activated -> controlViewById(id)?.isActivated = activated },
@@ -71,7 +71,7 @@ class GridSnapLayout @JvmOverloads constructor(
         )
     }
 
-    private val keyboardHandler by lazy {
+    private val keyboardHandler: KeyboardHandler by lazy {
         KeyboardHandler(
             context = context,
             getActiveModifiers = { keyHandler.getActiveModifierKeys() },
@@ -79,7 +79,7 @@ class GridSnapLayout @JvmOverloads constructor(
         )
     }
 
-    private val gyroHandler by lazy {
+    private val gyroHandler: GyroMouseHandler by lazy {
         GyroMouseHandler(
             context = context,
             sink = { inputSink },
@@ -89,7 +89,7 @@ class GridSnapLayout @JvmOverloads constructor(
         )
     }
 
-    private val router by lazy {
+    private val router: ControlTouchRouter by lazy {
         ControlTouchRouter(settings, MousePadHandler({ inputSink }, settings), gyroHandler, keyHandler, keyboardHandler)
     }
 
