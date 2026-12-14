@@ -10,7 +10,7 @@ client warns after connecting to an older host.
 
 ### Touchpad
 - Two-finger gestures: vertical and horizontal scroll (soft axis lock) or pinch zoom. Scroll has priority; pinch is chosen when the finger spread clearly beats the movement of the finger centre. A quiet two-finger tap is still a right click.
-- Pinch zoom works like a laptop touchpad: continuous (Ctrl is held on the host for the whole pinch) instead of Ctrl +/- steps, with more reach per finger distance.
+- Pinch zoom works like a laptop touchpad: the finger spread is sent as a continuous value and the host turns it into a real two-finger touch gesture (native, smooth zoom in every app) instead of Ctrl + wheel or Ctrl +/-.
 - Fixed: a second finger could never start a scroll or pinch once the first finger had moved the cursor (it was always treated as "click assist"). Click assist now only applies while the first finger is moving.
 - The gyro pointer no longer offers a (useless) scroll/zoom sensitivity.
 
@@ -24,19 +24,25 @@ client warns after connecting to an older host.
 - Warns when the host is older than 1.2.0.
 
 ### Top bar and layouts
-- Bubble top bar: back/disconnect (left), layout name with status (middle), tools (right). Tools pops out round buttons with a staggered animation: tips, edit layout, settings, disconnect.
+- Bubble top bar: back/disconnect (left), layout name with status (middle), tools (right). Tools pops out round buttons with a staggered animation: tips, edit layout, settings.
 - Fixed: tray buttons next to the layout name were covered by the hidden name bubble and could not be tapped.
 - The layout name opens the layout sheet; each layout has quick actions: edit (switch and enter edit mode) and delete.
 - Edit mode: cancel (left) | add widget, widget properties, layout settings (middle) | Save (right). Layout settings is a sheet with large rows: rename, grid size, delete. No drop-down menus.
-- Switch layouts by swiping sideways: three fingers anywhere, or two fingers outside the touchpad (can be turned off). Layouts keep your order.
+- Switch layouts by swiping sideways: two fingers on empty space or outside the touchpad, three fingers anywhere (some phones use three fingers for screenshots), or swipe the layout name bubble itself (with a slide animation). Switching loops around. Can be turned off. Layouts keep your order.
+- Fixed: the two-finger layout swipe only worked when a finger had landed on a widget; it now also works on empty space.
 - Layouts and settings are reachable without a connection (Layouts button on the connect screen).
 - Grid columns/rows can be chosen when creating a layout and changed later; widgets that no longer fit are moved or shrunk.
 - Space between widgets (0-8 dp, setting).
 - New default Mouse layout (touchpad, X1/X2, LMB/MMB/RMB, keyboard and gyro widgets on their own row) and a new default Keyboard layout (function row, arrows, sticky modifiers, navigation, media keys, phone keyboard). Existing layouts are never overwritten; use Restore Default Layouts to get them.
-- Widget properties panel rebuilt: Apply/Delete always visible, working layer "-" / "+" (they were invisible) with auto repeat.
+- Widget properties rebuilt: parameters in separate cards (widget, action, sensitivity, position and size, layer), sliders and switches, precise position/size steppers, Apply/Delete always visible, working layer "-" / "+" (they were invisible). The panel can be resized by dragging its handle and expanded to full screen.
+- Export and import of layouts: choose which layouts to export (all by default); import with a selection, a preview, and a choice between adding to your layouts or replacing them. The layout name is the key: when a name already exists you choose Keep mine or Use this (with a current/imported preview).
 - Rename is applied on Save and discarded with Cancel; back closes the property panel first.
 
+### Language
+- English (default) and Ukrainian. The app follows the phone's language on first start; Settings > Language offers Auto / English / Ukrainian. Adding a language needs only a values-xx folder and one list entry.
+
 ### Look and feel
+- Version and a GitHub link on the first screen and in Settings.
 - New app icon (adaptive, with a monochrome layer for themed icons) and a custom outline icon set.
 - Start screen: status labels removed, messages are toasts, scanning is shown on the Scan button.
 - Animations: slide/fade screen transitions, layout switching slides in the swipe direction, bubbles pop and cross-fade between modes, property panel slides, press feedback on buttons, connect screen entrance.
@@ -54,7 +60,9 @@ client warns after connecting to an older host.
 AirMouse Host 1.2.0. Works with client 1.1.0; horizontal scroll and pinch zoom need client 1.2.0.
 
 - Horizontal scroll: optional 5th counter in the motion packet (older clients simply do not send it).
-- Pinch zoom like a laptop touchpad: `zoom_begin` / `zoom_end` hold Ctrl while the finger spread arrives as wheel deltas; Ctrl is released only after the buffered samples were played and when the session ends.
+- Native pinch zoom: a synthetic touch device is created at startup and real two-finger frames are injected (`InjectSyntheticPointerInput`, both contacts per call, physical pixels, clamped to the monitor, increasing dwTime / PerformanceCount). The finger spread from the phone moves both fingers symmetrically around the cursor. `zoom_begin` / `zoom_end` start and end the gesture, the end only after the buffered samples were played. Windows without the API (older than 10 1809) fall back to Ctrl + wheel.
+- The host is Per-Monitor-V2 DPI aware.
+- Fixed a possible lock-order deadlock in the zoom code.
 - The host reports its version to the client.
 - Idle timeout 15 s -> 45 s so a locked phone whose heartbeat is delayed is not dropped.
 - Single version source (`<Version>` in the csproj); the tray menu label reads it.

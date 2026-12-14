@@ -29,9 +29,9 @@ All releases and the changelog: [Releases](https://github.com/LagencyUA/AirMouse
 
 ### Features
 *   Fully customizable layouts: touchpad, buttons, sticky modifiers, phone keyboard and gyro pointer on an adjustable grid.
-*   Touchpad gestures: click, right click, drag, scroll (vertical and horizontal), pinch zoom, layout switching. In-app tips explain every gesture.
+*   Touchpad gestures: click, right click, drag, scroll (vertical and horizontal), native pinch zoom, layout switching. In-app tips explain every gesture.
 *   Smooth cursor motion independent of Wi-Fi jitter; automatic TCP fallback when UDP is blocked.
-*   Light / dark / AMOLED themes with accent colours.
+*   Light / dark / AMOLED themes with accent colours; English and Ukrainian interface.
 *   LAN discovery, PIN login, no cloud, no account.
 
 ### Quick start
@@ -67,7 +67,7 @@ git clone https://github.com/LagencyUA/AirMouse.git
 *   Повністю кастомні лейаути: тачпад, кнопки, липкі модифікатори, клавіатура телефону та гіроскопічний вказівник на сітці зі змінним розміром.
 *   Жести тачпада: клік, правий клік, перетягування, скрол (вертикальний і горизонтальний), pinch-зум, перемикання лейаутів. Підказки в застосунку пояснюють кожен жест.
 *   Плавний рух курсора незалежно від джитера Wi-Fi; автоматичний перехід на TCP, якщо UDP заблоковано.
-*   Світла / темна / AMOLED теми з акцентними кольорами.
+*   Світла / темна / AMOLED теми з акцентними кольорами; англійський та український інтерфейс.
 *   Пошук хоста в локальній мережі, вхід за PIN, без хмари та акаунтів.
 
 ### Швидкий старт
