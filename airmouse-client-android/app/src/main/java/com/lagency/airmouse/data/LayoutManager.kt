@@ -114,24 +114,54 @@ class LayoutManager private constructor(context: Context) {
 
     fun hasLayout(name: String): Boolean = allLayouts.any { it.name == name }
 
+    /** JSON for the given layouts (null = all of them), in the user's order. */
     @Synchronized
-    fun getExportJson(): String {
-        return gson.toJson(allLayouts)
+    fun getExportJson(names: Collection<String>? = null): String {
+        val selected = if (names == null) allLayouts else allLayouts.filter { it.name in names }
+        return gson.toJson(selected)
     }
 
-    @Synchronized
-    fun importFromJson(json: String): Boolean {
+    /**
+     * Reads an exported file. Returns the usable layouts (valid grid, unique non-blank names, first one wins)
+     * or null when the file is not a layout export at all. Nothing is stored.
+     */
+    fun parseImport(json: String): List<LayoutData>? {
         return try {
-            val imported: List<LayoutData>? = gson.fromJson(json, listType)
-            if (imported != null && imported.isNotEmpty()) {
-                allLayouts = sanitize(imported)
-                saveToStorage()
-                true
-            } else false
+            val parsed: List<LayoutData> = gson.fromJson(json, listType) ?: return null
+            val seen = HashSet<String>()
+            val result = parsed
+                .filter { it.name.isNotBlank() && seen.add(it.name) }
+                .map { it.also { l -> l.resizeGrid(l.gridWidth, l.gridHeight) } }
+            result.ifEmpty { null }
         } catch (e: Exception) {
-            e.printStackTrace()
-            false
+            null
         }
+    }
+
+    enum class ImportAction { ADD, OVERWRITE, SKIP }
+
+    /**
+     * Applies an import plan. The layout name is the key, so there is never more than one layout per name.
+     *  - [replaceAll]: all current layouts are removed first, every non-skipped layout is added
+     *  - otherwise ADD appends (ignored if the name exists), OVERWRITE replaces the layout of that name in place
+     * @return (added, overwritten)
+     */
+    @Synchronized
+    fun applyImport(plan: List<Pair<LayoutData, ImportAction>>, replaceAll: Boolean): Pair<Int, Int> {
+        var added = 0
+        var overwritten = 0
+        if (replaceAll) allLayouts.clear()
+
+        plan.forEach { (layout, action) ->
+            val index = allLayouts.indexOfFirst { it.name == layout.name }
+            when (action) {
+                ImportAction.SKIP -> {}
+                ImportAction.ADD -> if (index < 0) { allLayouts.add(layout); added++ }
+                ImportAction.OVERWRITE -> if (index >= 0) { allLayouts[index] = layout; overwritten++ } else { allLayouts.add(layout); added++ }
+            }
+        }
+        saveToStorage()
+        return added to overwritten
     }
 
     @Synchronized

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layouts">Лейаути</string>
+    <string name="cancel">Скасувати</string>
+    <string name="close">Закрити</string>
+    <string name="delete">Видалити</string>
+    <string name="save">Зберегти</string>
+    <string name="apply">Застосувати</string>
+    <string name="export_title">Експорт лейаутів</string>
+    <string name="export_action">Експортувати</string>
+    <string name="export_done">Лейаути експортовано</string>
+    <string name="export_failed">Не вдалося експортувати: %1$s</string>
+    <string name="import_title">Імпорт лейаутів</string>
+    <string name="import_mode_add">Додати до моїх</string>
+    <string name="import_mode_replace">Замінити мої</string>
+    <string name="import_mode_add_hint">Імпортовані лейаути додаються до поточних. Якщо лейаут із такою назвою вже є, оберіть, що залишити.</string>
+    <string name="import_mode_replace_hint">Усі ваші поточні лейаути буде видалено й замінено вибраними.</string>
+    <string name="import_conflict">Лейаут із такою назвою вже існує</string>
+    <string name="import_keep_current">Залишити моє</string>
+    <string name="import_use_this">Використати це</string>
+    <string name="import_preview">Перегляд</string>
+    <string name="import_summary_add">%1$d додати · %2$d перезаписати · %3$d пропустити</string>
+    <string name="import_summary_replace">%1$d лейаутів замінять усі поточні</string>
+    <string name="import_action">Імпортувати</string>
+    <string name="import_action_replace">Замінити</string>
+    <string name="import_invalid">Цей файл не містить коректних лейаутів</string>
+    <string name="import_failed">Не вдалося імпортувати: %1$s</string>
+    <string name="import_done">Імпортовано: %1$d додано, %2$d перезаписано</string>
+    <string name="import_done_replace">Замінено на %1$d лейаутів</string>
+    <string name="preview_imported">Імпортований</string>
+    <string name="preview_current">Поточний</string>
+    <string name="preview_widgets">Віджетів: %1$d · сітка %2$d × %3$d</string>
+</resources>

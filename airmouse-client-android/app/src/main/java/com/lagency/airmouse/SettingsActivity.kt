@@ -17,6 +17,7 @@ import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.databinding.ActivitySettingsBinding
 import com.lagency.airmouse.ui.Accent
 import com.lagency.airmouse.ui.ScreenTransitions
+import com.lagency.airmouse.ui.dialogs.LayoutTransferDialogs
 import com.lagency.airmouse.ui.ThemeManager
 
 class SettingsActivity : AppCompatActivity() {
@@ -24,15 +25,17 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var layoutManager: LayoutManager
     private lateinit var settings: SettingsManager
 
+    private var pendingExportNames: List<String> = emptyList()
+
     private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri?.let {
             try {
                 contentResolver.openOutputStream(it)?.use { stream ->
-                    stream.write(layoutManager.getExportJson().toByteArray())
+                    stream.write(layoutManager.getExportJson(pendingExportNames).toByteArray())
                 }
-                Toast.makeText(this, "Layouts exported", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.export_done, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.export_failed, e.message), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -40,16 +43,21 @@ class SettingsActivity : AppCompatActivity() {
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             try {
-                contentResolver.openInputStream(it)?.use { stream ->
-                    val json = stream.bufferedReader().readText()
-                    if (layoutManager.importFromJson(json)) {
-                        Toast.makeText(this, "Layouts imported", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(this, "Invalid file format", Toast.LENGTH_SHORT).show()
+                val json = contentResolver.openInputStream(it)?.use { stream -> stream.bufferedReader().readText() }
+                val imported = json?.let { text -> layoutManager.parseImport(text) }
+                if (imported == null) {
+                    Toast.makeText(this, R.string.import_invalid, Toast.LENGTH_SHORT).show()
+                } else {
+                    val current = layoutManager.getAllLayoutNames().mapNotNull { name -> layoutManager.loadLayout(name) }
+                    LayoutTransferDialogs.importPlan(this, imported, current) { plan, replaceAll ->
+                        val (added, overwritten) = layoutManager.applyImport(plan, replaceAll)
+                        val message = if (replaceAll) getString(R.string.import_done_replace, added)
+                        else getString(R.string.import_done, added, overwritten)
+                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
                     }
                 }
             } catch (e: Exception) {
-                Toast.makeText(this, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.import_failed, e.message), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -203,7 +211,12 @@ class SettingsActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- layouts
 
     private fun setupLayouts() {
-        binding.btnExportLayouts.setOnClickListener { exportLauncher.launch("airmouse_layouts.json") }
+        binding.btnExportLayouts.setOnClickListener {
+            LayoutTransferDialogs.export(this, layoutManager.getAllLayoutNames()) { names ->
+                pendingExportNames = names
+                exportLauncher.launch("airmouse_layouts.json")
+            }
+        }
         binding.btnImportLayouts.setOnClickListener {
             importLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }
