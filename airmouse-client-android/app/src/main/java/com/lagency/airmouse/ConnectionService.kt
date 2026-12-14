@@ -15,6 +15,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.lagency.airmouse.network.ConnectionHolder
+import com.lagency.airmouse.ui.AppLocale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +55,9 @@ class ConnectionService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Strings in the language chosen in the app (a service does not get per-app languages before Android 13). */
+    private fun text(id: Int, vararg args: Any): String = AppLocale.context(this).getString(id, *args)
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -65,7 +69,7 @@ class ConnectionService : Service() {
             scope.launch {
                 network.sendSystemAction("disconnect")
                 network.disconnect()
-                network.announceDisconnected("Disconnected from the notification")
+                network.announceDisconnected(text(R.string.notif_disconnected_msg))
                 stopSelf()
             }
             return START_NOT_STICKY
@@ -96,8 +100,8 @@ class ConnectionService : Service() {
     // ------------------------------------------------------------------ notification
 
     private fun createChannel() {
-        val channel = NotificationChannel(CHANNEL_ID, "Connection", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "Shown while AirMouse is connected to a computer"
+        val channel = NotificationChannel(CHANNEL_ID, text(R.string.notif_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+            description = text(R.string.notif_channel_desc)
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -118,15 +122,15 @@ class ConnectionService : Service() {
         val host = network.hostName
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_airmouse)
-            .setContentTitle(if (host.isNullOrEmpty()) "AirMouse connected" else "Connected to $host")
-            .setContentText(transport ?: "Tap to open the controls")
+            .setContentTitle(if (host.isNullOrEmpty()) text(R.string.notif_connected) else text(R.string.notif_connected_to, host))
+            .setContentText(transport ?: text(R.string.notif_tap_open))
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(0, "Disconnect", disconnect)
+            .addAction(0, text(R.string.disconnect), disconnect)
             .build()
     }
 

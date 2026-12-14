@@ -16,6 +16,7 @@ import com.lagency.airmouse.data.LayoutManager
 import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.databinding.ActivitySettingsBinding
 import com.lagency.airmouse.ui.Accent
+import com.lagency.airmouse.ui.AppLocale
 import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.dialogs.LayoutTransferDialogs
 import com.lagency.airmouse.ui.ThemeManager
@@ -76,6 +77,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         setupAppearance()
+        setupLanguage()
         setupBehaviour()
         setupLayouts()
 
@@ -138,7 +140,7 @@ class SettingsActivity : AppCompatActivity() {
                     setMargins((4 * d).toInt(), 0, (4 * d).toInt(), 0)
                 }
                 setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
-                contentDescription = accent.title
+                contentDescription = getString(accent.titleRes)
                 addView(dot, FrameLayout.LayoutParams(-1, -1))
                 setOnClickListener {
                     if (accent != Accent.fromKey(settings.accent)) {
@@ -152,6 +154,28 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- language
+
+    private fun setupLanguage() {
+        // Auto = follow the phone's language (English when the phone's language is not translated)
+        binding.toggleLanguage.check(
+            when (AppLocale.selected()) {
+                "en" -> R.id.btnLangEn
+                "uk" -> R.id.btnLangUk
+                else -> R.id.btnLangAuto
+            }
+        )
+        binding.toggleLanguage.addOnButtonCheckedListener { _, id, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val tag = when (id) {
+                R.id.btnLangEn -> "en"
+                R.id.btnLangUk -> "uk"
+                else -> ""
+            }
+            if (tag != AppLocale.selected()) AppLocale.apply(tag) // the screens re-create themselves
+        }
+    }
+
     // ---------------------------------------------------------------- behaviour
 
     private fun setupBehaviour() {
@@ -162,10 +186,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchNaturalScroll.setOnCheckedChangeListener { _, on -> settings.naturalScroll = on }
 
         binding.sliderGap.value = settings.widgetGap.toFloat().coerceIn(0f, 8f)
-        binding.txtGap.text = "Space between widgets: ${settings.widgetGap} dp"
+        binding.txtGap.text = getString(R.string.widget_gap, settings.widgetGap)
         binding.sliderGap.addOnChangeListener { _, value, _ ->
             settings.widgetGap = value.toInt()
-            binding.txtGap.text = "Space between widgets: ${value.toInt()} dp"
+            binding.txtGap.text = getString(R.string.widget_gap, value.toInt())
         }
 
         binding.switchSwipe.isChecked = settings.swipeLayouts
@@ -184,20 +208,20 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchLatency.isChecked = settings.showLatency
         binding.switchLatency.setOnCheckedChangeListener { _, on -> settings.showLatency = on }
 
-        val labels = listOf("off", "low", "medium", "high")
+        val labels = listOf(R.string.accel_off, R.string.accel_low, R.string.accel_medium, R.string.accel_high).map { getString(it) }
         binding.sliderAccel.value = settings.acceleration.toFloat().coerceIn(0f, 3f)
-        binding.txtAccel.text = "Pointer acceleration: ${labels[settings.acceleration.coerceIn(0, 3)]}"
+        binding.txtAccel.text = getString(R.string.accel_label, labels[settings.acceleration.coerceIn(0, 3)])
         binding.sliderAccel.addOnChangeListener { _, value, _ ->
             val level = value.toInt().coerceIn(0, 3)
             settings.acceleration = level
-            binding.txtAccel.text = "Pointer acceleration: ${labels[level]}"
+            binding.txtAccel.text = getString(R.string.accel_label, labels[level])
         }
     }
 
     private fun requestBatteryExemption() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            Toast.makeText(this, "Already allowed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.battery_allowed, Toast.LENGTH_SHORT).show()
             return
         }
         try {
@@ -221,13 +245,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.btnRestoreDefaults.setOnClickListener {
             MaterialAlertDialogBuilder(this)
-                .setTitle("Restore defaults")
-                .setMessage("This will delete all your layouts and restore the defaults. Are you sure?")
-                .setPositiveButton("Restore") { _, _ ->
+                .setTitle(R.string.restore_title)
+                .setMessage(R.string.restore_message)
+                .setPositiveButton(R.string.restore) { _, _ ->
                     layoutManager.restoreDefaults()
-                    Toast.makeText(this, "Defaults restored", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, R.string.defaults_restored, Toast.LENGTH_SHORT).show()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show()
         }
     }

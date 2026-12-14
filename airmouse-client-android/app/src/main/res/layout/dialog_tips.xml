@@ -30,7 +30,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Tips"
+                android:text="@string/tips"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorPrimary" />
 
@@ -39,7 +39,7 @@
                 android:layout_width="44dp"
                 android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Close"
+                android:contentDescription="@string/close"
                 android:src="@drawable/ic_close" />
         </LinearLayout>
 
@@ -66,7 +66,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:text="Swipe to see the next tip  →"
+                android:text="@string/swipe_hint"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -74,7 +74,7 @@
                 android:id="@+id/btnUnderstand"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:text="I understand"
+                android:text="@string/understand"
                 android:textAllCaps="false"
                 android:visibility="gone" />
         </FrameLayout>

@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.widget.Toast
+import com.lagency.airmouse.R
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.network.InputSink
 
@@ -38,14 +39,14 @@ class GyroMouseHandler(
     }
 
     fun reset() {
-        Toast.makeText(context, "Gyro position reset", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.gyro_reset, Toast.LENGTH_SHORT).show()
         lastTimestampNs = 0L
     }
 
     private fun start() {
         if (isEnabled) return
         if (gyroSensor == null) {
-            Toast.makeText(context, "No gyroscope on this device", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.gyro_missing, Toast.LENGTH_SHORT).show()
             return
         }
         isEnabled = true

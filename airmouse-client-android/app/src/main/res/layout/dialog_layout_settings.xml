@@ -11,7 +11,7 @@
         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Layout name">
+        android:hint="@string/layout_name">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/editName"
@@ -31,7 +31,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Grid size"
+            android:text="@string/grid_size"
             android:textAppearance="@style/TextAppearance.Material3.TitleSmall" />
 
         <LinearLayout
@@ -45,7 +45,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Columns"
+                android:text="@string/columns"
                 android:textAppearance="@style/TextAppearance.Material3.BodyLarge" />
 
             <com.lagency.airmouse.ui.widget.StepperView
@@ -65,7 +65,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Rows"
+                android:text="@string/rows"
                 android:textAppearance="@style/TextAppearance.Material3.BodyLarge" />
 
             <com.lagency.airmouse.ui.widget.StepperView

@@ -19,17 +19,17 @@ import com.lagency.airmouse.R
 import com.lagency.airmouse.data.SettingsManager
 
 /** Accent colours. [seed] is only used for the swatch in settings; the real palettes live in the accents.xml files in res/values and res/values-night. */
-enum class Accent(val key: String, val title: String, val seed: Int, val overlay: Int) {
-    VIOLET("Violet", "Violet", 0xFF6750A4.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Violet),
-    INDIGO("Indigo", "Indigo", 0xFF3F51B5.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Indigo),
-    BLUE("Blue", "Blue", 0xFF1A73E8.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Blue),
-    CYAN("Cyan", "Cyan", 0xFF00839F.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Cyan),
-    TEAL("Teal", "Teal", 0xFF00897B.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Teal),
-    GREEN("Green", "Green", 0xFF2E7D32.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Green),
-    AMBER("Amber", "Amber", 0xFFF9A825.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Amber),
-    ORANGE("Orange", "Orange", 0xFFEF6C00.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Orange),
-    RED("Red", "Red", 0xFFD32F2F.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Red),
-    PINK("Pink", "Pink", 0xFFD81B60.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Pink);
+enum class Accent(val key: String, val titleRes: Int, val seed: Int, val overlay: Int) {
+    VIOLET("Violet", R.string.accent_violet, 0xFF6750A4.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Violet),
+    INDIGO("Indigo", R.string.accent_indigo, 0xFF3F51B5.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Indigo),
+    BLUE("Blue", R.string.accent_blue, 0xFF1A73E8.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Blue),
+    CYAN("Cyan", R.string.accent_cyan, 0xFF00839F.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Cyan),
+    TEAL("Teal", R.string.accent_teal, 0xFF00897B.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Teal),
+    GREEN("Green", R.string.accent_green, 0xFF2E7D32.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Green),
+    AMBER("Amber", R.string.accent_amber, 0xFFF9A825.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Amber),
+    ORANGE("Orange", R.string.accent_orange, 0xFFEF6C00.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Orange),
+    RED("Red", R.string.accent_red, 0xFFD32F2F.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Red),
+    PINK("Pink", R.string.accent_pink, 0xFFD81B60.toInt(), R.style.ThemeOverlay_AirMouse_Accent_Pink);
 
     companion object {
         fun fromKey(key: String): Accent = values().firstOrNull { it.key == key } ?: VIOLET

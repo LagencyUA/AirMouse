@@ -174,7 +174,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
                 try {
                     val packet = gson.fromJson(line, Map::class.java)
                     if (packet["Type"] == "system" && packet["Action"] == "disconnect") {
-                        Toast.makeText(this@ControlActivity, packet["Message"] as? String, Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@ControlActivity, systemMessage(packet["Message"] as? String), Toast.LENGTH_SHORT).show()
                         finish()
                     }
                 } catch (_: Exception) {
@@ -183,9 +183,18 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         }
     }
 
+    /** Hosts and the network layer report in English; known messages are shown in the app language. */
+    private fun systemMessage(message: String?): String = when {
+        message == null -> ""
+        message == "Connection lost" -> getString(R.string.msg_connection_lost)
+        message.startsWith("Server closed") || message.startsWith("Server is shutting") -> getString(R.string.msg_host_closed)
+        message.startsWith("Forcefully disconnected") -> getString(R.string.msg_kicked)
+        else -> message
+    }
+
     private fun renderStatus(udp: Boolean, rtt: Int) {
         val text = when {
-            offline -> "Offline"
+            offline -> getString(R.string.offline)
             udp && rtt >= 0 -> "UDP · $rtt ms"
             udp -> "UDP"
             else -> "TCP"
@@ -213,7 +222,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
                 if (now - lastBackPress < 2000) disconnectAndExit()
                 else {
                     lastBackPress = now
-                    Toast.makeText(this, "Press back again to disconnect", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, R.string.press_back_again, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -320,9 +329,9 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             context = this,
             title = layout.name,
             actions = listOf(
-                SheetAction("Rename layout", icon = R.drawable.ic_rename) { renameLayout() },
-                SheetAction("Grid size", "${layout.gridWidth} × ${layout.gridHeight} cells", R.drawable.ic_grid_size) { changeGridSize() },
-                SheetAction("Delete layout", icon = R.drawable.ic_delete, destructive = true) {
+                SheetAction(getString(R.string.rename_layout), icon = R.drawable.ic_rename) { renameLayout() },
+                SheetAction(getString(R.string.grid_size), getString(R.string.grid_cells, layout.gridWidth, layout.gridHeight), R.drawable.ic_grid_size) { changeGridSize() },
+                SheetAction(getString(R.string.delete_layout), icon = R.drawable.ic_delete, destructive = true) {
                     confirmDeleteLayout(editOriginalName ?: layout.name)
                 }
             )
@@ -334,7 +343,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         val others = layoutManager.getAllLayoutNames().filter { it != editOriginalName }
         LayoutDialogs.rename(this, layout.name, others) { newName ->
             layout.name = newName // applied for real on Save
-            showLayoutHint("Editing · $newName", counter = false)
+            showLayoutHint(getString(R.string.editing_layout, newName), counter = false)
         }
     }
 
@@ -356,9 +365,9 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     private fun confirmDeleteLayout(name: String) {
         activeDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Delete layout")
-            .setMessage("Delete '$name'? This cannot be undone.")
-            .setPositiveButton("Delete") { _, _ ->
+            .setTitle(R.string.delete_layout)
+            .setMessage(getString(R.string.delete_layout_message, name))
+            .setPositiveButton(R.string.delete) { _, _ ->
                 layoutManager.deleteLayout(name)
                 if (isEditMode && name == editOriginalName) setEditMode(false, reload = false)
                 if (name == currentLayoutName) {
@@ -366,9 +375,9 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
                         ?: run { layoutManager.createDefaultLayouts(); layoutManager.getAllLayoutNames().first() }
                     switchLayout(next)
                 }
-                Toast.makeText(this, "Layout deleted", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, R.string.layout_deleted, Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -402,7 +411,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
         header.setEditMode(enabled)
         header.setWidgetSelected(false)
-        if (enabled) showLayoutHint("Editing · ${currentLayoutName ?: ""}", counter = false)
+        if (enabled) showLayoutHint(getString(R.string.editing_layout, currentLayoutName ?: ""), counter = false)
         renderStatus(networkService.usingUdp.value, networkService.rtt.value)
     }
 
@@ -415,10 +424,10 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             return
         }
         activeDialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Discard changes?")
-            .setMessage("Your edits to this layout have not been saved.")
-            .setPositiveButton("Discard") { _, _ -> setEditMode(false) }
-            .setNegativeButton("Keep editing", null)
+            .setTitle(R.string.discard_changes)
+            .setMessage(R.string.discard_message)
+            .setPositiveButton(R.string.discard) { _, _ -> setEditMode(false) }
+            .setNegativeButton(R.string.keep_editing, null)
             .show()
     }
 
@@ -434,13 +443,13 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
                 currentLayoutName = newName
                 settings.selectedLayout = newName
             } else {
-                Toast.makeText(this, "Could not rename: name already in use", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.rename_failed, Toast.LENGTH_LONG).show()
             }
         }
         layoutManager.saveLayout(layout)
         header.setLayoutName(layout.name)
         setEditMode(false, reload = false)
-        Snackbar.make(binding.root, "Layout saved", Snackbar.LENGTH_SHORT).show()
+        Snackbar.make(binding.root, R.string.layout_saved, Snackbar.LENGTH_SHORT).show()
     }
 
     override fun finish() {

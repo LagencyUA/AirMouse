@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.lagency.airmouse.R
 import com.lagency.airmouse.databinding.DialogLayoutSettingsBinding
 import com.lagency.airmouse.models.LayoutData
 
@@ -12,17 +13,17 @@ object LayoutDialogs {
 
     /** New layout: name + grid columns/rows. */
     fun newLayout(context: Context, existingNames: Collection<String>, onCreate: (name: String, columns: Int, rows: Int) -> Unit) {
-        show(context, "New layout", "Create", existingNames, null, true, LayoutData.DEFAULT_COLUMNS, LayoutData.DEFAULT_ROWS) { n, c, r ->
+        show(context, context.getString(R.string.new_layout), context.getString(R.string.create), existingNames, null, true, LayoutData.DEFAULT_COLUMNS, LayoutData.DEFAULT_ROWS) { n, c, r ->
             onCreate(n!!, c, r)
         }
     }
 
     fun rename(context: Context, currentName: String, otherNames: Collection<String>, onRename: (String) -> Unit) {
-        show(context, "Rename layout", "Save", otherNames, currentName, false, 0, 0) { n, _, _ -> onRename(n!!) }
+        show(context, context.getString(R.string.rename_layout), context.getString(R.string.save), otherNames, currentName, false, 0, 0) { n, _, _ -> onRename(n!!) }
     }
 
     fun gridSize(context: Context, columns: Int, rows: Int, onApply: (columns: Int, rows: Int) -> Unit) {
-        show(context, "Grid size", "Apply", emptyList(), null, true, columns, rows, askName = false) { _, c, r -> onApply(c, r) }
+        show(context, context.getString(R.string.grid_size), context.getString(R.string.apply), emptyList(), null, true, columns, rows, askName = false) { _, c, r -> onApply(c, r) }
     }
 
     private fun show(
@@ -46,8 +47,7 @@ object LayoutDialogs {
         b.stepRows.min = LayoutData.MIN_ROWS; b.stepRows.max = LayoutData.MAX_ROWS; b.stepRows.value = rows
 
         fun updateInfo() {
-            b.txtGridInfo.text = "${b.stepColumns.value} × ${b.stepRows.value} cells. More cells = finer positioning. " +
-                "Widgets that no longer fit are moved or shrunk."
+            b.txtGridInfo.text = context.getString(R.string.grid_info, b.stepColumns.value, b.stepRows.value)
         }
         b.stepColumns.onChanged = { updateInfo() }
         b.stepRows.onChanged = { updateInfo() }
@@ -57,7 +57,7 @@ object LayoutDialogs {
             .setTitle(title)
             .setView(b.root)
             .setPositiveButton(positive, null) // set below so validation can keep the dialog open
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .create()
 
         dialog.setOnShowListener {
@@ -66,8 +66,8 @@ object LayoutDialogs {
                 if (askName) {
                     name = b.editName.text.toString().trim()
                     when {
-                        name.isEmpty() -> { b.tilName.error = "Enter a name"; return@setOnClickListener }
-                        takenNames.any { it == name } -> { b.tilName.error = "A layout with this name already exists"; return@setOnClickListener }
+                        name.isEmpty() -> { b.tilName.error = context.getString(R.string.enter_name); return@setOnClickListener }
+                        takenNames.any { it == name } -> { b.tilName.error = context.getString(R.string.name_exists); return@setOnClickListener }
                     }
                 }
                 onOk(name, b.stepColumns.value, b.stepRows.value)

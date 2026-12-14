@@ -98,7 +98,7 @@ class ConnectActivity : AppCompatActivity() {
         val pin = binding.pinInput.text.toString().trim()
 
         if (ip.isEmpty() || pin.isEmpty()) {
-            toast(if (ip.isEmpty()) "Enter the computer's IP (or tap a computer above)" else "Enter the PIN from the host's tray menu")
+            toast(getString(if (ip.isEmpty()) R.string.enter_ip else R.string.enter_pin))
             if (ip.isEmpty()) binding.ipInput.requestFocus() else binding.pinInput.requestFocus()
             return
         }
@@ -125,15 +125,15 @@ class ConnectActivity : AppCompatActivity() {
         scanJob?.cancel()
         val port = binding.portInput.text.toString().trim().toIntOrNull() ?: settingsManager.serverPort
         binding.btnScan.isEnabled = false
-        binding.btnScan.text = "Scanning…"
+        binding.btnScan.setText(R.string.scanning)
 
         scanJob = lifecycleScope.launch {
             val hosts = HostDiscovery.scan(this@ConnectActivity, port)
             binding.btnScan.isEnabled = true
-            binding.btnScan.text = "Scan"
+            binding.btnScan.setText(R.string.scan)
             showHosts(hosts)
             if (hosts.isEmpty() && userInitiated) {
-                toast("No computers found. Enter the IP manually (a firewall or guest Wi-Fi can hide hosts).")
+                toast(getString(R.string.no_hosts))
             }
         }
     }
@@ -162,6 +162,15 @@ class ConnectActivity : AppCompatActivity() {
         if (focusPin) binding.pinInput.requestFocus()
     }
 
+    /** The host answers in English; known messages are shown in the app language. */
+    private fun hostMessage(message: String?): String = when {
+        message == null -> ""
+        message.equals("invalid pin", true) -> getString(R.string.err_invalid_pin)
+        message.startsWith("another device") -> getString(R.string.err_busy)
+        message.startsWith("too many attempts") -> getString(R.string.err_locked)
+        else -> message
+    }
+
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     private fun setBusy(busy: Boolean) {
@@ -183,19 +192,19 @@ class ConnectActivity : AppCompatActivity() {
                         if (settingsManager.keepConnectionAlive) ConnectionService.start(applicationContext)
                         binding.pinInput.setText("")
                         if (Versions.isHostOutdated(response.HostVersion)) {
-                            toast("This AirMouse Host is outdated. Pinch zoom and horizontal scroll need host ${Versions.MIN_HOST_VERSION} or newer.")
+                            toast(getString(R.string.host_outdated, Versions.MIN_HOST_VERSION))
                         }
                         ScreenTransitions.start(this@ConnectActivity, ControlActivity.intent(this@ConnectActivity, offline = false))
                     } else {
-                        toast("Could not connect: ${response.Message}")
+                        toast(getString(R.string.connect_failed_msg, hostMessage(response.Message)))
                         networkService.disconnect()
                     }
                 } else {
-                    toast("No response from the computer")
+                    toast(getString(R.string.no_response))
                     networkService.disconnect()
                 }
             } else {
-                toast("Connection failed. Is AirMouse Host running and on the same Wi-Fi?")
+                toast(getString(R.string.connection_failed))
             }
             setBusy(false)
         }

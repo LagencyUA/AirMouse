@@ -15,6 +15,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
+import com.lagency.airmouse.R
 import com.lagency.airmouse.databinding.DialogTipsBinding
 import com.lagency.airmouse.databinding.ItemTipBinding
 import com.lagency.airmouse.ui.ThemeManager
@@ -57,7 +58,7 @@ class TipsDialog private constructor(
         dialog.setCanceledOnTouchOutside(!firstRun)
 
         ui.btnCloseTips.visibility = if (firstRun) View.GONE else View.VISIBLE
-        ui.txtTipsHeader.text = if (firstRun) "Quick tips before you start" else "Tips"
+        ui.txtTipsHeader.setText(if (firstRun) R.string.tips_first_run else R.string.tips)
         ui.btnCloseTips.setOnClickListener { dialog.dismiss() }
 
         setupPager()
@@ -96,8 +97,8 @@ class TipsDialog private constructor(
             override fun onBindViewHolder(holder: TipHolder, position: Int) {
                 val tip = tips[position]
                 holder.ui.diagram.gesture = tip.gesture
-                holder.ui.txtTipTitle.text = tip.title
-                holder.ui.txtTipText.text = tip.text
+                holder.ui.txtTipTitle.setText(tip.titleRes)
+                holder.ui.txtTipText.setText(tip.textRes)
             }
         }
         ui.pagerTips.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {

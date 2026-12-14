@@ -28,12 +28,12 @@ object LayoutPickerSheet {
             setPadding(0, SheetUi.dp(context, 8), 0, SheetUi.dp(context, 16))
         }
 
-        column.addView(SheetUi.title(context, "Layouts"))
+        column.addView(SheetUi.title(context, context.getString(R.string.layouts)))
 
         names.forEach { name ->
             val trailing = listOf(
-                SheetUi.trailingButton(context, R.drawable.ic_edit_layout, "Edit $name", false) { sheet.dismiss(); onEdit(name) },
-                SheetUi.trailingButton(context, R.drawable.ic_delete, "Delete $name", true) { sheet.dismiss(); onDelete(name) }
+                SheetUi.trailingButton(context, R.drawable.ic_edit_layout, context.getString(R.string.layout_edit_named, name), false) { sheet.dismiss(); onEdit(name) },
+                SheetUi.trailingButton(context, R.drawable.ic_delete, context.getString(R.string.layout_delete_named, name), true) { sheet.dismiss(); onDelete(name) }
             )
             column.addView(
                 SheetUi.row(context, name, null, R.drawable.ic_layouts, selected = name == current, trailing = trailing) {
@@ -41,10 +41,10 @@ object LayoutPickerSheet {
                 }
             )
         }
-        column.addView(SheetUi.row(context, "New layout", null, R.drawable.ic_plus) { sheet.dismiss(); onNew() })
+        column.addView(SheetUi.row(context, context.getString(R.string.new_layout), null, R.drawable.ic_plus) { sheet.dismiss(); onNew() })
 
         if (swipeHint && names.size > 1) {
-            column.addView(SheetUi.hint(context, "Tip: swipe sideways with three fingers (or two fingers outside the touchpad) to switch layouts."))
+            column.addView(SheetUi.hint(context, context.getString(R.string.picker_tip)))
         }
 
         sheet.setContentView(ScrollView(context).apply { addView(column) })

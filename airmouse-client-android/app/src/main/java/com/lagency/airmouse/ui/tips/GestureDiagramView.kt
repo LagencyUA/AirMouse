@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.LinearInterpolator
+import com.lagency.airmouse.R
 import com.lagency.airmouse.ui.ThemeManager
 import kotlin.math.PI
 import kotlin.math.cos
@@ -253,7 +254,7 @@ class GestureDiagramView @JvmOverloads constructor(
         linePaint.alpha = 255
         canvas.drawRoundRect(button, radius, radius, linePaint)
         textPaint.color = textColor
-        canvas.drawText("Gyro", cx, cy + textPaint.textSize * 0.35f, textPaint)
+        canvas.drawText(context.getString(R.string.diagram_gyro), cx, cy + textPaint.textSize * 0.35f, textPaint)
 
         val fx = cx + bw * 0.2f
         val fy = cy + bh * 0.25f
@@ -261,7 +262,7 @@ class GestureDiagramView @JvmOverloads constructor(
             val a = seg(t, 0.02f, 0.1f) * (1f - seg(t, 0.38f, 0.45f))
             finger(canvas, fx, fy, a, 1f, pressed = pressedAmount > 0.5f)
             ripple(canvas, fx, fy, seg(t, 0.14f, 0.44f))
-            canvas.drawText("tap: pointer on / off", cx, pad.bottom - pad.height() * 0.1f, textPaint)
+            canvas.drawText(context.getString(R.string.diagram_tap_toggle), cx, pad.bottom - pad.height() * 0.1f, textPaint)
         } else {
             val a = seg(t, 0.48f, 0.55f) * (1f - seg(t, 0.93f, 0.99f))
             val hold = seg(t, 0.58f, 0.9f)
@@ -270,7 +271,7 @@ class GestureDiagramView @JvmOverloads constructor(
             val r = fingerR * 1.6f
             canvas.drawArc(RectF(fx - r, fy - r, fx + r, fy + r), -90f, 360f * hold, false, linePaint)
             finger(canvas, fx, fy, a, 1f, pressed = hold > 0.05f)
-            canvas.drawText("hold: re-centre the pointer", cx, pad.bottom - pad.height() * 0.1f, textPaint)
+            canvas.drawText(context.getString(R.string.diagram_hold_recenter), cx, pad.bottom - pad.height() * 0.1f, textPaint)
         }
     }
 
@@ -299,7 +300,7 @@ class GestureDiagramView @JvmOverloads constructor(
         ripple(canvas, s[0], s[1], seg(t, 0.14f, 0.34f))
         ripple(canvas, k[0], k[1], seg(t, 0.6f, 0.8f))
         textPaint.color = textColor
-        canvas.drawText("tap Shift once, then tap a key", pad.centerX(), pad.bottom - pad.height() * 0.1f, textPaint)
+        canvas.drawText(context.getString(R.string.diagram_modifier), pad.centerX(), pad.bottom - pad.height() * 0.1f, textPaint)
     }
 
     private fun drawKey(canvas: Canvas, r: RectF, radius: Float, label: String, on: Float) {

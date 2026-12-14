@@ -34,8 +34,8 @@ class StepperView @JvmOverloads constructor(
 
     private val handler = Handler(Looper.getMainLooper())
     private val valueText = TextView(context)
-    private val minusButton = iconButton(R.drawable.ic_minus, -1, "Decrease")
-    private val plusButton = iconButton(R.drawable.ic_plus, +1, "Increase")
+    private val minusButton = iconButton(R.drawable.ic_minus, -1, context.getString(R.string.stepper_decrease))
+    private val plusButton = iconButton(R.drawable.ic_plus, +1, context.getString(R.string.stepper_increase))
 
     init {
         orientation = HORIZONTAL
