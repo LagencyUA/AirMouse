@@ -8,8 +8,8 @@ An open-source client-server system that turns an Android smartphone into a cust
 
 | Component | Version | Download |
 |---|---|---|
-| Windows host (x64) | 1.1.0 | [AirMouse_Host_x64_v1.1.0.exe](https://github.com/LagencyUA/AirMouse/releases/download/v1.1.0-release/AirMouse_Host_x64_v1.1.0.exe) |
-| Android client | 1.1.0 | [AirMouse_Client_v1.1.0.apk](https://github.com/LagencyUA/AirMouse/releases/download/v1.1.0-release/AirMouse_Client_v1.1.0.apk) |
+| Windows host (x64) | 1.2.0 | [AirMouse_Host_x64_v1.2.0.exe](https://github.com/LagencyUA/AirMouse/releases/download/v1.2.0/AirMouse_Host_x64_v1.2.0.exe) |
+| Android client | 1.2.0 | [AirMouse_Client_v1.2.0.apk](https://github.com/LagencyUA/AirMouse/releases/download/v1.2.0/AirMouse_Client_v1.2.0.apk) |
 
 All releases and the changelog: [Releases](https://github.com/LagencyUA/AirMouse/releases), [CHANGELOG.md](CHANGELOG.md).
 
