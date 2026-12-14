@@ -293,7 +293,8 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
     override fun onSaveEdit() = saveEdit()
 
     override fun onWidgetProperties() {
-        binding.layoutWorkingArea.getSelectedControl()?.let { editor.show(it) }
+        val layout = binding.layoutWorkingArea.getLayoutData() ?: return
+        binding.layoutWorkingArea.getSelectedControl()?.let { editor.show(it, layout.gridWidth, layout.gridHeight) }
     }
 
     override fun onAddWidget() {

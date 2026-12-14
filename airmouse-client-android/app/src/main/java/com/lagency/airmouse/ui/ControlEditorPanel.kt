@@ -1,16 +1,20 @@
 package com.lagency.airmouse.ui
 
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
-import android.widget.SeekBar
 import android.widget.TextView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.lagency.airmouse.R
 import com.lagency.airmouse.databinding.ViewControlEditorBinding
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.ControlType
@@ -19,9 +23,9 @@ import com.lagency.airmouse.models.MousePayload
 import com.lagency.airmouse.util.Json
 
 /**
- * Property panel of one widget (type, label, action, sensitivity, layer).
- * Sections are shown or hidden through their own containers; the old version located labels by
- * "child index minus one" in the view hierarchy, which broke as soon as the layout changed.
+ * Property panel of one widget. Parameters are grouped in separate cards (widget, action, sensitivity,
+ * position and size, layer). The panel slides up from the bottom, can be resized by dragging the handle at its
+ * top edge, and can be expanded to full screen.
  */
 class ControlEditorPanel(
     private val ui: ViewControlEditorBinding,
@@ -30,54 +34,77 @@ class ControlEditorPanel(
     private val onHidden: () -> Unit = {}
 ) {
     private val gson = Json.gson
+    private val context = ui.root.context
+    private val density = context.resources.displayMetrics.density
     private var current: ControlElement? = null
     private var updating = false
+    private var gridWidth = 12
+    private var gridHeight = 20
 
     private val types = ControlType.values().toList()
-    private val typeTitles = listOf("Button", "Touchpad", "Keyboard", "Gyro mouse")
+    private val typeTitles = listOf(R.string.type_button, R.string.type_touchpad, R.string.type_keyboard, R.string.type_gyro)
+        .map { context.getString(it) }
 
     private val keyGroups = listOf(
-        "Common" to listOf("ENTER", "ESC", "SPACE", "TAB", "BACKSPACE"),
-        "Mouse" to listOf("MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_X1", "MOUSE_X2"),
-        "Modifiers" to listOf("CTRL", "RCTRL", "SHIFT", "RSHIFT", "ALT", "RALT", "WIN", "CAPSLOCK", "NUMLOCK"),
-        "Function" to (1..12).map { "F$it" },
-        "Arrows" to listOf("LEFT", "UP", "RIGHT", "DOWN"),
-        "Special" to listOf("PRINTSCREEN", "SCROLLLOCK", "PAUSE", "INSERT", "DELETE", "HOME", "END", "PAGEUP", "PAGEDOWN"),
-        "Media" to listOf("VOLUME_MUTE", "VOLUME_DOWN", "VOLUME_UP", "MEDIA_NEXT_TRACK", "MEDIA_PREV_TRACK", "MEDIA_STOP", "MEDIA_PLAY_PAUSE")
+        R.string.keys_common to listOf("ENTER", "ESC", "SPACE", "TAB", "BACKSPACE"),
+        R.string.keys_mouse to listOf("MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_X1", "MOUSE_X2"),
+        R.string.keys_modifiers to listOf("CTRL", "RCTRL", "SHIFT", "RSHIFT", "ALT", "RALT", "WIN", "CAPSLOCK", "NUMLOCK"),
+        R.string.keys_function to (1..12).map { "F$it" },
+        R.string.keys_arrows to listOf("LEFT", "UP", "RIGHT", "DOWN"),
+        R.string.keys_special to listOf("PRINTSCREEN", "SCROLLLOCK", "PAUSE", "INSERT", "DELETE", "HOME", "END", "PAGEUP", "PAGEDOWN"),
+        R.string.keys_media to listOf("VOLUME_MUTE", "VOLUME_DOWN", "VOLUME_UP", "MEDIA_NEXT_TRACK", "MEDIA_PREV_TRACK", "MEDIA_STOP", "MEDIA_PLAY_PAUSE")
     )
-    private val keyEntries: List<String> = keyGroups.flatMap { (group, keys) -> listOf("--- ${group.uppercase()} ---") + keys }
+    private val keyEntries: List<String> =
+        keyGroups.flatMap { (group, keys) -> listOf("--- ${context.getString(group).uppercase()} ---") + keys }
     private val modifierKeys = setOf("CTRL", "RCTRL", "SHIFT", "RSHIFT", "ALT", "RALT", "WIN", "CAPSLOCK", "NUMLOCK")
+
+    // panel size state (kept while the activity lives, so the panel opens the way the user left it)
+    private var shown = false
+    private var fullscreen = false
+    private var normalHeight = 0
+    val isVisible: Boolean get() = shown
 
     init {
         setupSpinners()
         setupListeners()
-        ui.stepZIndex.min = 0
-        ui.stepZIndex.max = 100
+        setupSteppers()
+        setupResize()
     }
 
     // ------------------------------------------------------------------ show / hide
 
-    private var shown = false
-    val isVisible: Boolean get() = shown
-
-    fun show(control: ControlElement) {
+    fun show(control: ControlElement, gridWidth: Int, gridHeight: Int) {
         updating = true
         current = control
+        this.gridWidth = gridWidth
+        this.gridHeight = gridHeight
+
         if (!shown) {
             shown = true
             ui.root.animate().cancel()
+            applySavedHeight()
             ui.root.visibility = View.VISIBLE
             // slide up from the bottom edge
-            ui.root.translationY = ui.root.resources.displayMetrics.heightPixels * 0.5f
+            ui.root.translationY = context.resources.displayMetrics.heightPixels * 0.5f
             ui.root.animate().translationY(0f).setDuration(260).setStartDelay(0)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                .setInterpolator(DecelerateInterpolator()).start()
         }
 
         ui.spinnerControlType.setSelection(types.indexOf(control.type))
         ui.editControlName.setText(control.name)
+        setSlider(ui.seekSensitivity, ui.txtSensitivity, R.string.prop_move_sens_value, control.sensitivity)
+        setSlider(ui.seekScrollSensitivity, ui.txtScrollSensitivity, R.string.prop_scroll_sens_value, control.scrollSensitivity)
+
         ui.stepZIndex.value = control.zIndex
-        setSensitivity(ui.seekSensitivity, ui.txtSensitivity, "Movement sensitivity", control.sensitivity)
-        setSensitivity(ui.seekScrollSensitivity, ui.txtScrollSensitivity, "Scroll / zoom sensitivity", control.scrollSensitivity)
+        ui.stepW.min = 1; ui.stepH.min = 1
+        ui.stepW.max = gridWidth; ui.stepH.max = gridHeight
+        ui.stepW.value = control.width
+        ui.stepH.value = control.height
+        ui.stepX.min = 0; ui.stepY.min = 0
+        ui.stepX.max = gridWidth - control.width
+        ui.stepY.max = gridHeight - control.height
+        ui.stepX.value = control.x
+        ui.stepY.value = control.y
 
         if (control.type == ControlType.BUTTON) loadButtonAction(control)
         showSectionsFor(control.type)
@@ -92,7 +119,7 @@ class ControlEditorPanel(
         current = null
         ui.root.animate().cancel()
         ui.root.animate().translationY(ui.root.height.toFloat().coerceAtLeast(300f)).setStartDelay(0).setDuration(180)
-            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .setInterpolator(AccelerateInterpolator())
             .withEndAction { if (!shown) ui.root.visibility = View.GONE }.start()
         onHidden()
     }
@@ -119,15 +146,89 @@ class ControlEditorPanel(
         ui.checkIsModifier.isChecked = control.isModifier
     }
 
+    // ------------------------------------------------------------------ resize / full screen
+
+    private fun parentHeight(): Int = (ui.root.parent as? View)?.height ?: context.resources.displayMetrics.heightPixels
+
+    private fun minHeight() = (260 * density).toInt()
+
+    private fun setPanelHeight(h: Int) {
+        val lp = ui.root.layoutParams
+        lp.height = h
+        ui.root.layoutParams = lp
+    }
+
+    private fun applySavedHeight() {
+        val parent = parentHeight()
+        if (normalHeight == 0) normalHeight = (parent * 0.58f).toInt()
+        setPanelHeight(if (fullscreen) parent else normalHeight.coerceIn(minHeight(), parent))
+        updateFullscreenButton()
+    }
+
+    private fun updateFullscreenButton() {
+        ui.btnFullscreenEditor.setImageResource(if (fullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
+        val description = context.getString(if (fullscreen) R.string.panel_restore else R.string.panel_fullscreen)
+        ui.btnFullscreenEditor.contentDescription = description
+        ui.btnFullscreenEditor.tooltipText = description
+    }
+
+    private fun animateHeightTo(target: Int) {
+        val from = ui.root.height
+        ValueAnimator.ofInt(from, target).apply {
+            duration = 240
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { setPanelHeight(it.animatedValue as Int) }
+        }.start()
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun setupResize() {
+        var startY = 0f
+        var startHeight = 0
+        ui.handleArea.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startY = e.rawY
+                    startHeight = ui.root.height
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val parent = parentHeight()
+                    val h = (startHeight - (e.rawY - startY)).toInt().coerceIn((120 * density).toInt(), parent)
+                    setPanelHeight(h)
+                    val nowFull = h >= parent - (6 * density)
+                    if (nowFull != fullscreen) {
+                        fullscreen = nowFull
+                        updateFullscreenButton()
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val h = ui.root.height
+                    if (h < minHeight() * 0.75f) {
+                        hide() // dragged all the way down: close
+                    } else if (!fullscreen) {
+                        normalHeight = h.coerceAtLeast(minHeight())
+                        if (h < minHeight()) animateHeightTo(minHeight())
+                    }
+                }
+            }
+            true
+        }
+
+        ui.btnFullscreenEditor.setOnClickListener {
+            fullscreen = !fullscreen
+            updateFullscreenButton()
+            animateHeightTo(if (fullscreen) parentHeight() else normalHeight.coerceIn(minHeight(), parentHeight()))
+        }
+    }
+
     // ------------------------------------------------------------------ setup
 
     private fun setupSpinners() {
-        val ctx = ui.root.context
-        ui.spinnerControlType.adapter = ArrayAdapter(ctx, android.R.layout.simple_spinner_item, typeTitles).also {
+        ui.spinnerControlType.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, typeTitles).also {
             it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
 
-        val keyAdapter = object : ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, keyEntries) {
+        val keyAdapter = object : ArrayAdapter<String>(context, android.R.layout.simple_spinner_item, keyEntries) {
             private var normalColor: android.content.res.ColorStateList? = null
 
             override fun isEnabled(position: Int) = !getItem(position)!!.startsWith("---")
@@ -159,6 +260,16 @@ class ControlEditorPanel(
         }
     }
 
+    private fun setupSteppers() {
+        ui.stepZIndex.min = 0
+        ui.stepZIndex.max = 100
+        // x and width limit each other (and y / height): keep the maxima consistent while the user steps
+        ui.stepW.onChanged = { w -> ui.stepX.max = gridWidth - w }
+        ui.stepX.onChanged = { x -> ui.stepW.max = gridWidth - x }
+        ui.stepH.onChanged = { h -> ui.stepY.max = gridHeight - h }
+        ui.stepY.onChanged = { y -> ui.stepH.max = gridHeight - y }
+    }
+
     private fun setupListeners() {
         ui.spinnerControlType.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -178,36 +289,31 @@ class ControlEditorPanel(
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        ui.seekSensitivity.setOnSeekBarChangeListener(seekListener(ui.txtSensitivity, "Movement sensitivity"))
-        ui.seekScrollSensitivity.setOnSeekBarChangeListener(seekListener(ui.txtScrollSensitivity, "Scroll / zoom sensitivity"))
+        ui.seekSensitivity.addOnChangeListener { _, value, _ ->
+            ui.txtSensitivity.text = context.getString(R.string.prop_move_sens_value, value)
+        }
+        ui.seekScrollSensitivity.addOnChangeListener { _, value, _ ->
+            ui.txtScrollSensitivity.text = context.getString(R.string.prop_scroll_sens_value, value)
+        }
 
         ui.btnCloseEditor.setOnClickListener { hide() }
         ui.btnSaveControl.setOnClickListener { apply() }
         ui.btnDeleteControl.setOnClickListener {
             val control = current ?: return@setOnClickListener
-            MaterialAlertDialogBuilder(ui.root.context)
-                .setTitle("Delete widget")
-                .setMessage("Delete '${control.displayName()}'?")
-                .setPositiveButton("Delete") { _, _ -> onDelete(control); hide() }
-                .setNegativeButton("Cancel", null)
+            MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.delete_widget_title)
+                .setMessage(context.getString(R.string.delete_widget_message, control.displayName()))
+                .setPositiveButton(R.string.delete) { _, _ -> onDelete(control); hide() }
+                .setNegativeButton(R.string.cancel, null)
                 .show()
         }
     }
 
-    private fun seekListener(label: TextView, title: String) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-            label.text = "$title: ${sensitivityOf(progress)}"
-        }
-        override fun onStartTrackingTouch(bar: SeekBar?) {}
-        override fun onStopTrackingTouch(bar: SeekBar?) {}
-    }
-
-    private fun sensitivityOf(progress: Int) = 0.25f + progress * 0.25f
-    private fun progressOf(value: Float) = ((value - 0.25f) / 0.25f).toInt().coerceIn(0, 7)
-
-    private fun setSensitivity(bar: SeekBar, label: TextView, title: String, value: Float) {
-        bar.progress = progressOf(value)
-        label.text = "$title: ${sensitivityOf(bar.progress)}"
+    private fun setSlider(slider: com.google.android.material.slider.Slider, label: TextView, format: Int, value: Float) {
+        // the slider only accepts multiples of its step inside its range
+        val snapped = (Math.round(value / 0.25f) * 0.25f).coerceIn(0.25f, 2.0f)
+        slider.value = snapped
+        label.text = context.getString(format, snapped)
     }
 
     // ------------------------------------------------------------------ sections
@@ -267,8 +373,13 @@ class ControlEditorPanel(
         control.name = if (control.type == ControlType.BUTTON) ui.editControlName.text.toString().trim() else ""
         control.zIndex = ui.stepZIndex.value
         control.isModifier = ui.checkIsModifier.isChecked
-        control.sensitivity = sensitivityOf(ui.seekSensitivity.progress)
-        control.scrollSensitivity = sensitivityOf(ui.seekScrollSensitivity.progress)
+        control.sensitivity = ui.seekSensitivity.value
+        control.scrollSensitivity = ui.seekScrollSensitivity.value
+
+        control.width = ui.stepW.value.coerceIn(1, gridWidth)
+        control.height = ui.stepH.value.coerceIn(1, gridHeight)
+        control.x = ui.stepX.value.coerceIn(0, gridWidth - control.width)
+        control.y = ui.stepY.value.coerceIn(0, gridHeight - control.height)
 
         when (control.type) {
             ControlType.BUTTON -> buttonAction()?.let { (a, p) -> control.action = a; control.payload = p }
