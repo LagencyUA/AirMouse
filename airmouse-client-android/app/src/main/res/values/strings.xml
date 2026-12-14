@@ -67,4 +67,8 @@
     <string name="keys_media">Media</string>
     <string name="delete_widget_title">Delete widget</string>
     <string name="delete_widget_message">Delete “%1$s”?</string>
+    <string name="about_version">AirMouse v%1$s</string>
+    <string name="github_link">GitHub</string>
+    <string name="github_open">Project on GitHub</string>
+    <string name="no_browser">No app found to open this link</string>
 </resources>

@@ -21,6 +21,7 @@ import com.lagency.airmouse.network.DiscoveredHost
 import com.lagency.airmouse.network.HostDiscovery
 import com.lagency.airmouse.ui.Animations
 import com.lagency.airmouse.ui.ScreenTransitions
+import com.lagency.airmouse.util.Links
 import com.lagency.airmouse.util.Versions
 import com.lagency.airmouse.ui.ThemeManager
 import kotlinx.coroutines.Job
@@ -54,6 +55,9 @@ class ConnectActivity : AppCompatActivity() {
             val content = binding.connectContent
             Animations.staggerIn((0 until content.childCount).map { content.getChildAt(it) })
         }
+
+        binding.txtConnectVersion.text = getString(R.string.about_version, Links.versionName(this))
+        binding.btnConnectGithub.setOnClickListener { Links.open(this, Links.GITHUB_URL) }
 
         binding.ipInput.setText(settingsManager.serverIp ?: "")
         binding.portInput.setText(settingsManager.serverPort.toString())

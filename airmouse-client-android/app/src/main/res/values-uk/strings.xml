@@ -66,4 +66,8 @@
     <string name="keys_media">Медіа</string>
     <string name="delete_widget_title">Видалити віджет</string>
     <string name="delete_widget_message">Видалити «%1$s»?</string>
+    <string name="about_version">AirMouse v%1$s</string>
+    <string name="github_link">GitHub</string>
+    <string name="github_open">Проєкт на GitHub</string>
+    <string name="no_browser">Не знайдено застосунку, щоб відкрити це посилання</string>
 </resources>

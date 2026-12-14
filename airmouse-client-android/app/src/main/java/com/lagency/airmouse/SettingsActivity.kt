@@ -19,6 +19,7 @@ import com.lagency.airmouse.ui.Accent
 import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.dialogs.LayoutTransferDialogs
 import com.lagency.airmouse.ui.ThemeManager
+import com.lagency.airmouse.util.Links
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
@@ -78,10 +79,8 @@ class SettingsActivity : AppCompatActivity() {
         setupBehaviour()
         setupLayouts()
 
-        val version = try {
-            packageManager.getPackageInfo(packageName, 0).versionName
-        } catch (e: Exception) { "" }
-        binding.txtVersion.text = "AirMouse $version"
+        binding.txtVersion.text = getString(R.string.about_version, Links.versionName(this))
+        binding.btnGithub.setOnClickListener { Links.open(this, Links.GITHUB_URL) }
     }
 
     // ---------------------------------------------------------------- appearance
