@@ -3,7 +3,11 @@ using System.Runtime.InteropServices;
 
 namespace AirMouse_Host
 {
-    /// <summary>Draws the tray icon at runtime (mouse glyph + connection dot) so no resource file is needed.</summary>
+    /// <summary>
+    /// Tray icons: the AirMouse icon with a grey dot (waiting for a phone) or a green dot (connected). They are the
+    /// .ico files in Resources (made by tools/icons/make_icons.py, the same drawing as the Android app). If a file
+    /// cannot be loaded the old icon is drawn at runtime, so the tray never ends up without an icon.
+    /// </summary>
     internal static class TrayIcons
     {
         [DllImport("user32.dll")]
@@ -12,7 +16,23 @@ namespace AirMouse_Host
         private static Icon? idle;
         private static Icon? connected;
 
-        public static Icon Get(bool isConnected) => isConnected ? (connected ??= Create(true)) : (idle ??= Create(false));
+        public static Icon Get(bool isConnected) => isConnected
+            ? (connected ??= Load("tray_connected.ico") ?? Create(true))
+            : (idle ??= Load("tray_waiting.ico") ?? Create(false));
+
+        private static Icon? Load(string resource)
+        {
+            try
+            {
+                using var stream = typeof(TrayIcons).Assembly.GetManifestResourceStream(resource);
+                // the .ico holds 16..256 px: the frame that fits the current tray size (DPI) is used
+                return stream == null ? null : new Icon(stream, SystemInformation.SmallIconSize);
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         private static Icon Create(bool isConnected)
         {

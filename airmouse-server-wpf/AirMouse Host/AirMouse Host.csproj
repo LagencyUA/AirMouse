@@ -11,6 +11,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Single place for the host version (shown in the tray menu and in the exe properties) -->
     <Version>1.3.0</Version>
+    <!-- Program icon (made by tools/icons/make_icons.py, same drawing as the Android app) -->
+    <ApplicationIcon>Resources\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- tray icons: grey dot = waiting for a phone, green dot = connected -->
+    <EmbeddedResource Include="Resources\tray_waiting.ico" LogicalName="tray_waiting.ico" />
+    <EmbeddedResource Include="Resources\tray_connected.ico" LogicalName="tray_connected.ico" />
+  </ItemGroup>
 
 </Project>
