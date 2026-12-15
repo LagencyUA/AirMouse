@@ -18,6 +18,7 @@ import com.lagency.airmouse.databinding.DialogImportLayoutsBinding
 import com.lagency.airmouse.models.LayoutData
 import com.lagency.airmouse.ui.ThemeManager
 import com.lagency.airmouse.ui.widget.LayoutPreviewView
+import com.lagency.airmouse.ui.widget.ToggleButtons
 
 /** Export: pick which layouts. Import: pick which layouts, append or replace, and resolve name conflicts. */
 object LayoutTransferDialogs {
@@ -116,6 +117,7 @@ object LayoutTransferDialogs {
             refreshSummary()
         }
 
+        ToggleButtons.relax(ui.toggleMode)
         ui.toggleMode.addOnButtonCheckedListener { _, id, isChecked ->
             if (isChecked) {
                 replaceMode = id == R.id.btnModeReplace
@@ -213,7 +215,8 @@ object LayoutTransferDialogs {
             this.id = id
             setText(text)
             isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            layoutParams = LinearLayout.LayoutParams(-2, -2, 1f)
+            ToggleButtons.relax(this)
         }
 }
 
@@ -268,6 +271,7 @@ object LayoutPreviewDialog {
             this.id = id
             setText(text)
             isAllCaps = false
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            layoutParams = LinearLayout.LayoutParams(-2, -2, 1f)
+            ToggleButtons.relax(this)
         }
 }

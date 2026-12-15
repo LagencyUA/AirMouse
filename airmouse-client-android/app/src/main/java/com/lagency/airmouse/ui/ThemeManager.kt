@@ -137,8 +137,12 @@ object ControlStyle {
         button.minimumHeight = 0
         button.minimumWidth = 0
         button.setPadding((4 * d).toInt(), 0, (4 * d).toInt(), 0)
-        button.textSize = if (isPad) 13f else 14f
+        // the label shrinks (8-14 sp) until it fits the widget; only then it ends with an ellipsis
         button.maxLines = 2
+        button.ellipsize = android.text.TextUtils.TruncateAt.END
+        button.setAutoSizeTextTypeUniformWithConfiguration(
+            8, if (isPad) 13 else 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+        )
         button.isAllCaps = false
         button.letterSpacing = 0f
         button.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)

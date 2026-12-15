@@ -20,6 +20,7 @@ import com.lagency.airmouse.ui.AppLocale
 import com.lagency.airmouse.ui.ScreenTransitions
 import com.lagency.airmouse.ui.dialogs.LayoutTransferDialogs
 import com.lagency.airmouse.ui.ThemeManager
+import com.lagency.airmouse.ui.widget.ToggleButtons
 import com.lagency.airmouse.util.Links
 
 class SettingsActivity : AppCompatActivity() {
@@ -93,6 +94,8 @@ class SettingsActivity : AppCompatActivity() {
             2 -> R.id.btnThemeDark
             else -> R.id.btnThemeSystem
         }
+        ToggleButtons.relax(binding.toggleTheme)
+        ToggleButtons.relax(binding.toggleLanguage)
         binding.toggleTheme.check(checked)
         binding.toggleTheme.addOnButtonCheckedListener { _, id, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener

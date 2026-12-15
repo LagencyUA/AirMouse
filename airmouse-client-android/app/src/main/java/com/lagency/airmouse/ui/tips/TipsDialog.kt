@@ -88,6 +88,14 @@ class TipsDialog private constructor(
     // ------------------------------------------------------------------ pager
 
     private fun setupPager() {
+        // On short screens (landscape, split screen) the pager is smaller than its 380 dp; the card text then
+        // scrolls instead of being cut off at the bottom.
+        val d = context.resources.displayMetrics.density
+        val screenLimit = (context.resources.displayMetrics.heightPixels * 0.58f).toInt()
+        ui.pagerTips.layoutParams = ui.pagerTips.layoutParams.apply {
+            height = minOf((380 * d).toInt(), screenLimit).coerceAtLeast((200 * d).toInt())
+        }
+
         ui.pagerTips.adapter = object : RecyclerView.Adapter<TipHolder>() {
             override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
                 TipHolder(ItemTipBinding.inflate(LayoutInflater.from(parent.context), parent, false))
