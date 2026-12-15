@@ -16,15 +16,21 @@ import java.util.concurrent.LinkedBlockingQueue
  * All writes go through ONE thread and one queue, so packets leave in exactly the order they were posted.
  * (The old code launched a coroutine per packet, which let a button-up overtake its button-down.)
  * TCP_NODELAY is on, queued packets are coalesced into a single write.
+ *
+ * After the login [enableEncryption] switches the channel to AES-GCM: lines posted from then on are encrypted
+ * by the writer thread (in send order, which is what the message counter needs), lines read are decrypted.
  */
 class TcpClientManager {
     private var socket: Socket? = null
     private var input: BufferedReader? = null
     private var out: OutputStream? = null
     private var writer: Thread? = null
-    private val queue = LinkedBlockingQueue<ByteArray>()
-    private val poison = ByteArray(0)
+    private class Outgoing(val line: String, val encrypt: Boolean)
+
+    private val queue = LinkedBlockingQueue<Outgoing>()
+    private val poison = Outgoing("", false)
     @Volatile private var closed = true
+    @Volatile private var channel: SecureChannel? = null
 
     var remoteAddress: java.net.InetAddress? = null
         private set
@@ -42,6 +48,7 @@ class TcpClientManager {
             out = s.getOutputStream()
             input = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             closed = false
+            channel = null
             queue.clear()
             writer = Thread({ writeLoop() }, "airmouse-tcp-tx").apply { isDaemon = true; start() }
             true
@@ -51,10 +58,15 @@ class TcpClientManager {
         }
     }
 
-    /** Queue one JSON line. Never blocks. */
+    /** Queue one JSON line. Never blocks. It is encrypted when the channel is encrypted at the time of the call. */
     fun post(line: String) {
         if (closed) return
-        queue.offer((line + "\n").toByteArray(Charsets.UTF_8))
+        queue.offer(Outgoing(line, channel != null))
+    }
+
+    /** From now on everything posted is encrypted and everything read is decrypted. */
+    internal fun enableEncryption(secure: SecureChannel) {
+        channel = secure
     }
 
     private fun writeLoop() {
@@ -64,11 +76,11 @@ class TcpClientManager {
                 val first = queue.take()
                 if (first === poison) break
                 buffer.reset()
-                buffer.write(first)
+                buffer.write(encode(first))
                 while (true) {
                     val more = queue.poll() ?: break
                     if (more === poison) return
-                    buffer.write(more)
+                    buffer.write(encode(more))
                 }
                 val o = out ?: break
                 o.write(buffer.toByteArray())
@@ -79,12 +91,25 @@ class TcpClientManager {
         }
     }
 
-    suspend fun read(): String? = withContext(Dispatchers.IO) {
+    private fun encode(item: Outgoing): ByteArray {
+        val text = if (item.encrypt) channel?.encrypt(item.line) ?: item.line else item.line
+        return (text + "\n").toByteArray(Charsets.UTF_8)
+    }
+
+    /** One line as it came over the wire (the login happens before the encryption starts). */
+    suspend fun readRaw(): String? = withContext(Dispatchers.IO) {
         try {
             input?.readLine()
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** One message; null when the connection ended or a message could not be decrypted (tampered). */
+    suspend fun read(): String? {
+        val line = readRaw() ?: return null
+        val secure = channel ?: return line
+        return secure.decrypt(line)
     }
 
     suspend fun disconnect() = withContext(Dispatchers.IO) { disconnectBlocking() }
@@ -97,6 +122,7 @@ class TcpClientManager {
         out = null
         input = null
         writer = null
+        channel = null
     }
 
     fun isConnected(): Boolean {

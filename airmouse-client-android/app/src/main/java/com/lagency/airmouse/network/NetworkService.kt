@@ -56,17 +56,47 @@ class NetworkService : InputSink {
         return ok
     }
 
+    /**
+     * Encrypted login, see SecureChannel.kt: the PIN is never sent, it only decides whether the keys of the phone
+     * and the host match. Returns null when the host did not answer or did not speak this protocol
+     * (an AirMouse Host older than 1.3.0 just closes the connection).
+     */
     suspend fun authenticate(pin: String, deviceName: String): AuthResponse? {
-        val line = gson.toJson(AuthPacket(Pin = pin, DeviceName = deviceName))
-        client.post(line)
-        val response = client.read() ?: return null
-        val parsed = try {
-            gson.fromJson(response, AuthResponse::class.java)
-        } catch (e: Exception) {
-            null
+        val key = AuthCrypto.newKey()
+        val clientNonce = AuthCrypto.newNonce()
+        client.post(
+            gson.toJson(
+                AuthHelloPacket(DeviceName = deviceName, ClientPub = key.publicKey.b64(), ClientNonce = clientNonce.b64())
+            )
+        )
+
+        val challengeLine = client.readRaw() ?: return null
+        val challenge = parse(challengeLine, AuthChallenge::class.java) ?: return null
+        if (challenge.Type != "auth_challenge") {
+            // the host refused before the key exchange (busy, locked out, encryption required)
+            return parse(challengeLine, AuthResponse::class.java)
+        }
+        val serverPub = challenge.ServerPub?.let { decodeB64(it) } ?: return null
+        val serverNonce = challenge.ServerNonce?.let { decodeB64(it) } ?: return null
+
+        val keys = withContext(Dispatchers.Default) {
+            try {
+                val transcript = AuthCrypto.transcript(key.publicKey, serverPub, clientNonce, serverNonce, deviceName)
+                AuthCrypto.derive(AuthCrypto.sharedSecret(key.privateKey, serverPub), pin, transcript)
+            } catch (e: Exception) {
+                null
+            }
         } ?: return null
+        client.post(gson.toJson(AuthProofPacket(Proof = keys.clientProof.b64())))
+
+        // a refusal is plain text, a success is encrypted with the key only the right host can derive
+        val line = client.readRaw() ?: return null
+        val secure = SecureChannel(keys.clientToHost, keys.hostToClient)
+        val json = if (line.startsWith("{")) line else (secure.decrypt(line) ?: return null)
+        val parsed = parse(json, AuthResponse::class.java) ?: return null
 
         if (parsed.Success) {
+            client.enableEncryption(secure)
             _connected.value = true
             hostName = parsed.HostName
             val address = client.remoteAddress
@@ -76,6 +106,18 @@ class NetworkService : InputSink {
             ensureListening()
         }
         return parsed
+    }
+
+    private fun <T> parse(json: String, type: Class<T>): T? = try {
+        gson.fromJson(json, type)
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun decodeB64(text: String): ByteArray? = try {
+        text.fromB64()
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
     // ---- InputSink ----------------------------------------------------------------------

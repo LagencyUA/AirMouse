@@ -6,6 +6,12 @@ namespace AirMouse_Host.models
         public string StaticPin { get; set; } = "";
         public int Port { get; set; } = 5000;
 
+        /// <summary>
+        /// Let phones with AirMouse 1.2.x log in with the old protocol that sends the PIN as plain text.
+        /// Off by default: the new protocol never sends the PIN and encrypts the keyboard traffic.
+        /// </summary>
+        public bool AllowLegacyClients { get; set; } = false;
+
         /// <summary>LowLatency, Balanced or Smooth.</summary>
         public string SmoothingProfile { get; set; } = "Balanced";
     }

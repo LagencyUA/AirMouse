@@ -87,10 +87,18 @@ namespace AirMouse_Host
                 var reader = new StreamReader(stream, new UTF8Encoding(false), false, 4096);
 
                 string? line = reader.ReadLine();
-                if (string.IsNullOrEmpty(line) || ReadType(line) != "auth")
-                    return; // the old code let unauthenticated sockets drive input while another session was active
+                if (string.IsNullOrEmpty(line))
+                    return;
 
-                session = HandleAuth(client, stream, line);
+                // nothing but a login is accepted from an unauthenticated socket
+                string? firstType = ReadType(line);
+                if (firstType == "auth_hello")
+                    session = HandleSecureAuth(client, stream, reader, line);
+                else if (firstType == "auth")
+                    session = HandleLegacyAuth(client, stream, line);
+                else
+                    return;
+
                 if (session == null)
                     return;
 
@@ -101,6 +109,13 @@ namespace AirMouse_Host
                     line = reader.ReadLine();
                     if (line == null)
                         break;
+
+                    if (session.Secure != null)
+                    {
+                        line = session.Secure.Decrypt(line);
+                        if (line == null)
+                            break; // not a valid encrypted message: drop the connection
+                    }
 
                     session.Touch();
                     Execute(session, line);
@@ -136,15 +151,98 @@ namespace AirMouse_Host
             }
         }
 
-        private Session? HandleAuth(TcpClient client, NetworkStream stream, string json)
+        /// <summary>Encrypted login: the PIN is never sent, see net/SecureChannel.cs.</summary>
+        private Session? HandleSecureAuth(TcpClient client, NetworkStream stream, StreamReader reader, string helloJson)
         {
+            byte[] clientPub, clientNonce;
+            string deviceName;
+            try
+            {
+                var hello = JsonSerializer.Deserialize<AuthHelloPacket>(helloJson, JsonOptions);
+                if (hello == null || hello.ClientPub == null || hello.ClientNonce == null) return null;
+                clientPub = Convert.FromBase64String(hello.ClientPub);
+                clientNonce = Convert.FromBase64String(hello.ClientNonce);
+                deviceName = hello.DeviceName ?? "Device";
+            }
+            catch (Exception ex) when (ex is JsonException || ex is FormatException)
+            {
+                return null;
+            }
+
+            var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            string? refusal = RefusalReason(remoteIp);
+            if (refusal != null)
+            {
+                WriteLine(stream, JsonSerializer.Serialize(new AuthResponse { Success = false, Message = refusal }));
+                return null;
+            }
+
+            using var handshake = new HostHandshake();
+            WriteLine(stream, JsonSerializer.Serialize(new AuthChallengePacket
+            {
+                ServerPub = Convert.ToBase64String(handshake.ServerPublicKey),
+                ServerNonce = Convert.ToBase64String(handshake.ServerNonce)
+            }));
+
+            byte[] proof;
+            try
+            {
+                string? proofLine = reader.ReadLine();
+                var packet = proofLine == null ? null : JsonSerializer.Deserialize<AuthProofPacket>(proofLine, JsonOptions);
+                if (packet?.Type != "auth_proof" || packet.Proof == null) return null;
+                proof = Convert.FromBase64String(packet.Proof);
+            }
+            catch (Exception ex) when (ex is JsonException || ex is FormatException)
+            {
+                return null;
+            }
+
+            return CompleteLogin(client, stream, deviceName, remoteIp, () =>
+            {
+                var channel = handshake.Complete(auth.CurrentPin, clientPub, clientNonce, deviceName, proof);
+                return (channel != null, channel);
+            });
+        }
+
+        /// <summary>Old protocol of AirMouse 1.2.x: the PIN comes as plain text. Only when the user allowed it.</summary>
+        private Session? HandleLegacyAuth(TcpClient client, NetworkStream stream, string json)
+        {
+            if (!Settings.AllowLegacyClients)
+            {
+                WriteLine(stream, JsonSerializer.Serialize(new AuthResponse
+                {
+                    Success = false,
+                    Message = "encryption required: update the AirMouse app"
+                }));
+                return null;
+            }
+
             AuthPacket? packet;
             try { packet = JsonSerializer.Deserialize<AuthPacket>(json, JsonOptions); }
             catch (JsonException) { return null; }
             if (packet == null) return null;
 
             var remoteIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            return CompleteLogin(client, stream, packet.DeviceName ?? "Device", remoteIp,
+                () => (auth.Validate(packet.Pin), null));
+        }
+
+        private string? RefusalReason(IPAddress? remoteIp)
+        {
+            lock (sessionLock)
+            {
+                if (remoteIp != null && IsLockedOut(remoteIp)) return "too many attempts, try again in 30 s";
+                if (currentSession != null) return "another device is already connected";
+            }
+            return null;
+        }
+
+        /// <summary>Checks the PIN (via <paramref name="verify"/>), starts the session and answers the phone.</summary>
+        private Session? CompleteLogin(TcpClient client, NetworkStream stream, string deviceName, IPAddress? remoteIp,
+            Func<(bool ok, SecureChannel? channel)> verify)
+        {
             Session? session = null;
+            SecureChannel? channel = null;
             AuthResponse response;
 
             lock (sessionLock)
@@ -157,39 +255,48 @@ namespace AirMouse_Host
                 {
                     response = new AuthResponse { Success = false, Message = "another device is already connected" };
                 }
-                else if (!auth.Validate(packet.Pin))
-                {
-                    if (remoteIp != null) RegisterFailure(remoteIp);
-                    response = new AuthResponse { Success = false, Message = "invalid pin" };
-                }
                 else
                 {
-                    if (remoteIp != null) failed.TryRemove(remoteIp, out _);
-
-                    session = new Session
+                    var (ok, ch) = verify();
+                    if (!ok)
                     {
-                        Client = client,
-                        DeviceName = packet.DeviceName ?? "Device",
-                        ConnectedAt = DateTime.Now,
-                        RemoteIp = remoteIp,
-                        Token = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue)
-                    };
-
-                    response = new AuthResponse
+                        if (remoteIp != null) RegisterFailure(remoteIp);
+                        response = new AuthResponse { Success = false, Message = "invalid pin" };
+                    }
+                    else
                     {
-                        Success = true,
-                        Message = "connected",
-                        Token = session.Token,
-                        UdpPort = udp.IsRunning ? udp.Port : 0,
-                        HostName = Environment.MachineName,
-                        HostVersion = typeof(TcpServer).Assembly.GetName().Version?.ToString(3)
-                    };
+                        if (remoteIp != null) failed.TryRemove(remoteIp, out _);
+                        channel = ch;
 
-                    currentSession = session;
+                        session = new Session
+                        {
+                            Client = client,
+                            DeviceName = deviceName,
+                            ConnectedAt = DateTime.Now,
+                            RemoteIp = remoteIp,
+                            Token = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue),
+                            Secure = channel
+                        };
+
+                        response = new AuthResponse
+                        {
+                            Success = true,
+                            Message = "connected",
+                            Token = session.Token,
+                            UdpPort = udp.IsRunning ? udp.Port : 0,
+                            HostName = Environment.MachineName,
+                            HostVersion = typeof(TcpServer).Assembly.GetName().Version?.ToString(3)
+                        };
+
+                        currentSession = session;
+                    }
                 }
             }
 
-            WriteLine(stream, JsonSerializer.Serialize(response));
+            // failures are plain text (nothing secret in them), a success is encrypted: only a host that knows
+            // the PIN can produce it, so the phone also knows who it is talking to
+            string json = JsonSerializer.Serialize(response);
+            WriteLine(stream, channel != null && session != null ? channel.Encrypt(json) : json);
 
             if (session == null)
                 return null;
@@ -286,7 +393,9 @@ namespace AirMouse_Host
             try
             {
                 var packet = new SystemPacket { Type = "system", Action = "disconnect", Message = message };
-                WriteLine(s.Client.GetStream(), JsonSerializer.Serialize(packet));
+                string json = JsonSerializer.Serialize(packet);
+                lock (s) // encrypt + write as one step so the message counter and the byte order agree
+                    WriteLine(s.Client.GetStream(), s.Secure != null ? s.Secure.Encrypt(json) : json);
             }
             catch { }
 

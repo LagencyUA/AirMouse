@@ -159,7 +159,8 @@
     <string name="err_invalid_pin">wrong PIN</string>
     <string name="err_busy">another device is already connected</string>
     <string name="err_locked">too many attempts, try again in 30 s</string>
-    <string name="no_response">No response from the computer</string>
+    <string name="no_response">No response from the computer. Check that AirMouse Host 1.3.0 or newer is running (older hosts cannot use the encrypted login).</string>
+    <string name="err_update_app">this host only accepts encrypted logins, update the AirMouse app</string>
     <string name="connection_failed">Connection failed. Is AirMouse Host running and on the same Wi-Fi?</string>
     <string name="offline">Offline</string>
     <string name="press_back_again">Press back again to disconnect</string>

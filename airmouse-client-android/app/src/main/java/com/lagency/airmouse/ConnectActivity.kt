@@ -168,6 +168,7 @@ class ConnectActivity : AppCompatActivity() {
         message.equals("invalid pin", true) -> getString(R.string.err_invalid_pin)
         message.startsWith("another device") -> getString(R.string.err_busy)
         message.startsWith("too many attempts") -> getString(R.string.err_locked)
+        message.startsWith("encryption required") -> getString(R.string.err_update_app)
         else -> message
     }
 

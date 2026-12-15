@@ -3,9 +3,17 @@
 Host and client are versioned and released separately. A client release works with the previous host and the
 other way round, but some features need the newer side (noted below).
 
+## v1.3.0-host-release (in development)
+
+AirMouse Host 1.3.0. The host and the Android client 1.3.0 must be updated together (the encrypted login is not understood by older versions).
+
+### New
+- Encrypted login (protocol 2). The PIN is no longer sent over the network, not even hashed: phone and host exchange ephemeral ECDH (P-256) keys and prove they know the PIN through a key derived from the PIN and the shared secret, so someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted and locks the address out for 30 s after 5 tries. After the login the TCP channel (keyboard text, key presses, system messages) is AES-256-GCM encrypted with a key per direction, so typed text is no longer readable on the network. Mouse motion (UDP) is still not encrypted, it carries no secret except the session token.
+- Old 1.2.x phones (plain text PIN) are refused with a message that tells them to update the app.
+
 ## v1.3.0-client-release (in development)
 
-Android client 1.3.0 (versionCode 6). Client only: it works with AirMouse Host 1.2.0 as before.
+Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encrypted login is not understood by older hosts.
 
 ### Fixes
 - Gyro pointer: it kept moving the cursor when it should not. It now switches off by itself when the layout is switched, the settings or the tips are opened, edit mode is entered, a layout without a gyro widget is loaded, and when you leave the app (home, lock, another app).
@@ -25,6 +33,7 @@ Android client 1.3.0 (versionCode 6). Client only: it works with AirMouse Host 1
 ### New
 - Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
 - Tips: the gyro card now shows tap = on, tap again = off.
+- Encrypted login with AirMouse Host 1.3.0 or newer: the PIN is never sent (see the host entry). The app tells you when a host is too old to use it.
 
 ### Planned (noted, not done yet)
 - Gyro smoothing: effective smoothing of the gyro pointer, controlled by a "smooth level" slider in the Gyro widget properties (0 = off).

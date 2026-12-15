@@ -22,5 +22,8 @@ namespace AirMouse_Host.models
         public void Touch() => Interlocked.Exchange(ref lastActivity, Environment.TickCount64);
 
         public volatile bool UdpReady;
+
+        /// <summary>Encryption of the TCP channel; null only for old (plain text) clients.</summary>
+        internal net.SecureChannel? Secure { get; set; }
     }
 }
