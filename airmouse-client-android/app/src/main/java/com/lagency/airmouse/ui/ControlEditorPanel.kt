@@ -102,6 +102,8 @@ class ControlEditorPanel(
         ui.stepH.value = control.height
         ui.stepX.min = 0; ui.stepY.min = 0
         ui.stepX.max = gridWidth - control.width
+        ui.seekGyroSmoothing.value = control.smoothing.coerceIn(0, 10).toFloat()
+        ui.txtGyroSmoothing.text = smoothingLabel(control.smoothing)
         ui.stepY.max = gridHeight - control.height
         ui.stepX.value = control.x
         ui.stepY.value = control.y
@@ -374,6 +376,9 @@ class ControlEditorPanel(
         control.type = selectedType()
         control.name = if (control.type == ControlType.BUTTON) ui.editControlName.text.toString().trim() else ""
         control.zIndex = ui.stepZIndex.value
+        ui.seekGyroSmoothing.addOnChangeListener { _, value, _ ->
+            ui.txtGyroSmoothing.text = smoothingLabel(value.toInt())
+        }
         control.isModifier = ui.checkIsModifier.isChecked
         control.sensitivity = ui.seekSensitivity.value
         control.scrollSensitivity = ui.seekScrollSensitivity.value
@@ -392,3 +397,8 @@ class ControlEditorPanel(
         hide()
     }
 }
+        ui.groupGyroSmoothing.visibility = if (type == ControlType.GYRO_MOUSE) View.VISIBLE else View.GONE
+    private fun smoothingLabel(level: Int): String =
+        if (level <= 0) context.getString(R.string.prop_gyro_smooth_off) else context.getString(R.string.prop_gyro_smooth_value, level)
+
+        control.smoothing = if (control.type == ControlType.GYRO_MOUSE) ui.seekGyroSmoothing.value.toInt() else 0

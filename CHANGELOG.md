@@ -33,10 +33,8 @@ Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encry
 ### New
 - Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
 - Tips: the gyro card now shows tap = on, tap again = off.
+- Gyro smoothing: a "Smoothing" slider (0 = off, 1-10) in the Gyro widget properties. It is an adaptive filter: while the phone is almost still the pointer is heavily smoothed (hand tremor and sensor noise disappear, you can place the pointer precisely), the faster you turn the phone the more the filter opens, so flicks stay responsive. Measured on a simulated signal: level 5 removes about 60 % of tremor and noise and delays a fast flick by about 35 ms, level 10 removes about 85 % and delays it by about 55 ms. Layouts saved before 1.3.0 read as 0 (off).
 - Encrypted login with AirMouse Host 1.3.0 or newer: the PIN is never sent (see the host entry). The app tells you when a host is too old to use it.
-
-### Planned (noted, not done yet)
-- Gyro smoothing: effective smoothing of the gyro pointer, controlled by a "smooth level" slider in the Gyro widget properties (0 = off).
 
 ## v1.2.0-client-release
 

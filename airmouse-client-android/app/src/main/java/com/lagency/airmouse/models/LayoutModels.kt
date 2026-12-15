@@ -54,7 +54,9 @@ data class ControlElement(
     var zIndex: Int = 0,
     var isModifier: Boolean = false,
     var sensitivity: Float = 1.0f,
-    var scrollSensitivity: Float = 1.0f
+    var scrollSensitivity: Float = 1.0f,
+    /** Gyro widget only: 0 = no smoothing, 1..10 = increasing smoothing. Layouts saved before 1.3.0 read as 0. */
+    var smoothing: Int = 0
 ) {
     fun displayName(): String {
         if (name.isNotEmpty()) return name

@@ -52,6 +52,9 @@
     <string name="prop_row">Row</string>
     <string name="prop_width">Width</string>
     <string name="prop_height">Height</string>
+    <string name="prop_gyro_smooth_off">Smoothing: off</string>
+    <string name="prop_gyro_smooth_value">Smoothing: %1$d / 10</string>
+    <string name="prop_gyro_smooth_hint">Steadies the pointer while you hold the phone almost still (hand tremor, sensor noise) and keeps fast movements responsive. Higher is smoother but trails slightly. 0 = off.</string>
     <string name="section_layer">Layer</string>
     <string name="prop_layer">Layer</string>
     <string name="prop_layer_hint">Widgets on a higher layer are drawn on top of lower ones.</string>

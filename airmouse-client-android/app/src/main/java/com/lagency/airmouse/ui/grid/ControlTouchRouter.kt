@@ -73,6 +73,7 @@ internal class ControlTouchRouter(
                 v.isPressed = false
                 if (gyroTapValid) {
                     gyro.setSensitivity(control.sensitivity)
+                    gyro.setSmoothing(control.smoothing)
                     gyro.toggle()
                 }
                 gyroTapValid = false

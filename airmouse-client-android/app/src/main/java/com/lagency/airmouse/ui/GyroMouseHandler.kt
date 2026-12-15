@@ -35,11 +35,19 @@ class GyroMouseHandler(
     private var sensitivity = 1.0f
     private var lastTimestampNs = 0L
 
+    private val smoother = GyroSmoother()
+    private var smoothing = 0
+
     /** Pixels per radian at sensitivity 1.0 (same overall gain the old fixed "*50 per 8 ms" produced at 50 Hz). */
     private val pixelsPerRadian = 2500f
 
     fun setSensitivity(value: Float) {
         sensitivity = value
+    }
+
+    /** 0 = off, 1..10 = increasing smoothing (see [GyroSmoother]). */
+    fun setSmoothing(level: Int) {
+        smoothing = level.coerceIn(0, GyroSmoother.MAX_LEVEL)
     }
 
     fun toggle() {
@@ -54,6 +62,7 @@ class GyroMouseHandler(
         }
         isEnabled = true
         lastTimestampNs = 0L
+        smoother.reset()
         onActivationChanged(true)
         sensorManager.registerListener(this, gyroSensor, 5000) // ~200 Hz where available
     }
@@ -74,8 +83,9 @@ class GyroMouseHandler(
 
         val dt = ((event.timestamp - last) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.1f)
         // X axis: tilt up/down -> vertical; Z axis: steering-wheel motion -> horizontal
-        val dy = -event.values[0] * dt * pixelsPerRadian * sensitivity
-        val dx = -event.values[2] * dt * pixelsPerRadian * sensitivity
+        smoother.filter(vx = -event.values[2], vy = -event.values[0], dt = dt, level = smoothing)
+        val dx = smoother.outX * dt * pixelsPerRadian * sensitivity
+        val dy = smoother.outY * dt * pixelsPerRadian * sensitivity
 
         // SensorEvent.timestamp is on the elapsedRealtime clock, same timeline as touch samples
         sink()?.sendMotion((event.timestamp / 1_000_000L).toInt(), dx, dy, 0f)

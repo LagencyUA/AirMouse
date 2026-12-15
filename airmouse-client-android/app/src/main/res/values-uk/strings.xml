@@ -51,6 +51,9 @@
     <string name="prop_row">Рядок</string>
     <string name="prop_width">Ширина</string>
     <string name="prop_height">Висота</string>
+    <string name="prop_gyro_smooth_off">Згладжування: вимкнено</string>
+    <string name="prop_gyro_smooth_value">Згладжування: %1$d / 10</string>
+    <string name="prop_gyro_smooth_hint">Стабілізує вказівник, коли телефон майже нерухомий (тремтіння рук, шум датчика), а швидкі рухи залишає чуйними. Чим вище значення, тим плавніше, але з невеликим відставанням. 0 = вимкнено.</string>
     <string name="section_layer">Шар</string>
     <string name="prop_layer">Шар</string>
     <string name="prop_layer_hint">Віджети вищого шару малюються поверх нижчих.</string>
