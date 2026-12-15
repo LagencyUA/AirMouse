@@ -26,6 +26,7 @@ import com.lagency.airmouse.ui.MousePadHandler
  *  - [EditController]       edit mode (selection, move/resize, handles)
  *  - [ControlTouchRouter]   play mode touch routing per control type
  *  - [LayoutSwipeDetector]  multi-finger swipe to change layout
+ *  - [SwipePressGuard]      keeps that swipe from pressing the buttons under the fingers
  */
 class GridSnapLayout @JvmOverloads constructor(
     context: Context,
@@ -61,6 +62,7 @@ class GridSnapLayout @JvmOverloads constructor(
             if (value) {
                 // widgets are being edited, nothing may keep acting on the host
                 gyroHandler.stop()
+                pressGuard.discard()
             }
             invalidate()
         }
@@ -103,6 +105,12 @@ class GridSnapLayout @JvmOverloads constructor(
         context,
         isOnPad = { x, y -> padAt(x, y) },
         onSwipe = { dir -> onLayoutSwipe?.invoke(dir) }
+    )
+
+    private val pressGuard = SwipePressGuard(
+        host = this,
+        swipe = swipeDetector,
+        isButtonAt = { x, y -> (controlViewAt(x, y)?.tag as? ControlElement)?.type == ControlType.BUTTON }
     )
 
     // ---------------------------------------------------------------- public api
@@ -160,6 +168,7 @@ class GridSnapLayout @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        pressGuard.discard()
         gyroHandler.stop()
         super.onDetachedFromWindow()
     }
@@ -226,22 +235,31 @@ class GridSnapLayout @JvmOverloads constructor(
     // ---------------------------------------------------------------- touch
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!isEditMode && swipeEnabled) {
-            when (swipeDetector.onTouch(ev)) {
-                LayoutSwipeDetector.Result.START -> {
-                    // end whatever the fingers were doing (releases pressed keys, stops pad gestures) ...
-                    val cancel = MotionEvent.obtain(ev)
-                    cancel.action = MotionEvent.ACTION_CANCEL
-                    super.dispatchTouchEvent(cancel)
-                    cancel.recycle()
-                    return true
-                }
-                LayoutSwipeDetector.Result.SWALLOW -> return true // ... and ignore the rest of this touch
-                LayoutSwipeDetector.Result.NONE -> {}
-            }
+        if (isEditMode || !swipeEnabled) {
+            pressGuard.discard()
+            return super.dispatchTouchEvent(ev)
         }
-        return super.dispatchTouchEvent(ev)
+        when (swipeDetector.onTouch(ev)) {
+            LayoutSwipeDetector.Result.START -> {
+                // buttons that were only waiting for this decision never see the touch ...
+                pressGuard.discard()
+                // ... and whatever the fingers were already doing is ended (releases keys, stops pad gestures)
+                val cancel = MotionEvent.obtain(ev)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+                return true
+            }
+            LayoutSwipeDetector.Result.SWALLOW -> { // ... and the rest of this touch is ignored
+                pressGuard.discard()
+                return true
+            }
+            LayoutSwipeDetector.Result.NONE -> {}
+        }
+        return pressGuard.handle(ev, ::deliverToChildren)
     }
+
+    private fun deliverToChildren(ev: MotionEvent): Boolean = super.dispatchTouchEvent(ev)
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
         if (isEditMode) true else super.onInterceptTouchEvent(ev)

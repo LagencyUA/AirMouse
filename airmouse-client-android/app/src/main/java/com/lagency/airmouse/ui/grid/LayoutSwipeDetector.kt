@@ -20,11 +20,21 @@ class LayoutSwipeDetector(
 ) {
     enum class Result { NONE, START, SWALLOW }
 
-    private val threshold = 72f * context.resources.displayMetrics.density
+    private val density = context.resources.displayMetrics.density
+    private val threshold = 72f * density
+    private val slop = 8f * density
     private var armedFingers = 0
     private var startX = 0f
     private var startY = 0f
+    private var travelX = 0f
+    private var travelY = 0f
     private var swallowing = false
+
+    /** Enough fingers are down in the right places for a swipe to start (it has not necessarily started moving). */
+    val isArmed: Boolean get() = armedFingers > 0
+
+    /** Armed and the fingers have already travelled sideways: very likely a swipe in progress. */
+    val isSidewaysCandidate: Boolean get() = armedFingers > 0 && abs(travelX) > slop && abs(travelX) > abs(travelY)
 
     fun onTouch(ev: MotionEvent): Result {
         when (ev.actionMasked) {
@@ -37,6 +47,8 @@ class LayoutSwipeDetector(
             MotionEvent.ACTION_MOVE -> if (!swallowing && armedFingers > 0 && ev.pointerCount >= armedFingers) {
                 val dx = centerX(ev, armedFingers) - startX
                 val dy = centerY(ev, armedFingers) - startY
+                travelX = dx
+                travelY = dy
                 if (abs(dx) > threshold && abs(dx) > abs(dy) * 1.8f) {
                     swallowing = true
                     armedFingers = 0
@@ -64,11 +76,15 @@ class LayoutSwipeDetector(
         if (armedFingers > 0) {
             startX = centerX(ev, armedFingers)
             startY = centerY(ev, armedFingers)
+            travelX = 0f
+            travelY = 0f
         }
     }
 
     private fun reset() {
         armedFingers = 0
+        travelX = 0f
+        travelY = 0f
         swallowing = false
     }
 
