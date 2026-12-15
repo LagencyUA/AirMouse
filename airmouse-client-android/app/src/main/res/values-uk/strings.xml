@@ -116,6 +116,9 @@
     <string name="keep_screen_on">Не вимикати екран під час підключення</string>
     <string name="immersive">Повний екран (приховати системні панелі)</string>
     <string name="show_latency">Показувати індикатор з’єднання та затримки</string>
+    <string name="section_gyro">ГІРО-ВКАЗІВНИК</string>
+    <string name="gyro_background">Працювати у фоновому режимі</string>
+    <string name="gyro_background_hint">Типово вимкнено: вказівник зупиняється, коли ви виходите із застосунку, блокуєте екран, змінюєте лейаут чи відкриваєте налаштування. Якщо ввімкнути, він і далі рухається разом із телефоном у фоні, доки ви знову не торкнетесь кнопки Gyro. Потрібне «Підтримувати з’єднання при вимкненому екрані»; деякі телефони все одно призупиняють датчик.</string>
     <string name="section_connection">З’ЄДНАННЯ</string>
     <string name="keep_alive">Підтримувати з’єднання при вимкненому екрані (показує сповіщення)</string>
     <string name="battery_button">Дозволити роботу у фоні (батарея)</string>
@@ -175,7 +178,6 @@
     <string name="notif_connected_to">Підключено до %1$s</string>
     <string name="notif_tap_open">Торкніться, щоб відкрити керування</string>
     <string name="notif_disconnected_msg">Відключено зі сповіщення</string>
-    <string name="gyro_reset">Положення гіроскопа скинуто</string>
     <string name="gyro_missing">На цьому пристрої немає гіроскопа</string>
     <string name="accent_violet">Фіолетовий</string>
     <string name="accent_indigo">Індиго</string>
@@ -188,8 +190,8 @@
     <string name="accent_red">Червоний</string>
     <string name="accent_pink">Рожевий</string>
     <string name="diagram_gyro">Gyro</string>
-    <string name="diagram_tap_toggle">дотик: вказівник вкл. / викл.</string>
-    <string name="diagram_hold_recenter">утримання: відцентрувати вказівник</string>
+    <string name="diagram_gyro_on">дотик: вказівник увімк.</string>
+    <string name="diagram_gyro_off">ще раз: вказівник вимк.</string>
     <string name="diagram_modifier">торкніться Shift, потім клавіші</string>
     <string name="tip_move_title">Рух і клік</string>
     <string name="tip_move_text">Проводьте одним пальцем по тачпаду, щоб рухати курсор. Швидкий дотик — лівий клік.</string>
@@ -208,7 +210,7 @@
     <string name="tip_layouts_title">Перемикання лейаутів</string>
     <string name="tip_layouts_text">Проведіть убік двома пальцями по порожньому місцю чи поза тачпадом або трьома пальцями (якщо телефон не використовує це для знімків екрана). Також можна провести по назві лейаута вгорі. Лейаути перемикаються по колу.</string>
     <string name="tip_gyro_title">Гіро-вказівник</string>
-    <string name="tip_gyro_text">Торкніться кнопки Gyro, щоб керувати нахилом телефона. Утримуйте її, щоб відцентрувати вказівник.</string>
+    <string name="tip_gyro_text">Торкніться кнопки Gyro, щоб керувати вказівником нахилом телефона, і торкніться ще раз, щоб вимкнути. Щоб змінити положення телефона, вимкніть вказівник, перемістіть телефон і ввімкніть знову. Він також вимикається сам, коли ви змінюєте лейаут, відкриваєте налаштування чи редагування.</string>
     <string name="tip_modifier_title">Комбінації клавіш</string>
     <string name="tip_modifier_text">Торкніться Shift, Ctrl, Alt або Win один раз, щоб утримувати, потім натисніть клавішу. Торкніться модифікатора ще раз, щоб відпустити.</string>
     <string name="msg_connection_lost">З’єднання втрачено</string>

@@ -3,6 +3,22 @@
 Host and client are versioned and released separately. A client release works with the previous host and the
 other way round, but some features need the newer side (noted below).
 
+## v1.3.0-client-release (in development)
+
+Android client 1.3.0 (versionCode 6). Client only: it works with AirMouse Host 1.2.0 as before.
+
+### Fixes
+- Gyro pointer: it kept moving the cursor when it should not. It now switches off by itself when the layout is switched, the settings or the tips are opened, edit mode is entered, a layout without a gyro widget is loaded, and when you leave the app (home, lock, another app).
+- Gyro pointer: the Gyro widget did not look active when you came back to the app (the widget was re-created while the pointer was still running). The widget now always shows the real state.
+- Gyro pointer: a cancelled touch (for example a two-finger layout swipe starting on the Gyro widget) toggled the pointer. Only a clean tap (one finger, no movement) toggles it now.
+- Gyro pointer: the long-press "re-centre" is removed. A gyroscope only measures rotation speed and has no centre, so re-centring only dropped one sensor sample and the pointer kept moving. To reposition the phone, switch the pointer off, move the phone and switch it on again (tap, tap). A long press now simply toggles like a tap.
+- Android Studio warning: `GestureDiagramView` no longer uses the deprecated `scaledDensity` (text size is converted with `TypedValue.applyDimension`).
+- Gesture diagram labels are fitted to the diagram (shrink, then ellipsis) so long translations are never cut off.
+
+### New
+- Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
+- Tips: the gyro card now shows tap = on, tap again = off.
+
 ## v1.2.0-client-release
 
 Android client 1.2.0 (versionCode 5). Pinch zoom and horizontal scroll need AirMouse Host 1.2.0 or newer; the

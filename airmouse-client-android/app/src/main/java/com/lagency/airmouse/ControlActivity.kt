@@ -140,6 +140,14 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
             currentLayoutName = layoutManager.getAllLayoutNames().firstOrNull()
         }
         if (!isEditMode) currentLayoutName?.let { switchLayout(it, hint = false) }
+        // the gyro pointer may have kept running in the background (optional): show its real state again
+        binding.layoutWorkingArea.syncGyroState()
+    }
+
+    override fun onPause() {
+        // leaving the app (home, lock, another app): the gyro pointer stops unless the user allowed it to run on
+        if (!settings.gyroInBackground) binding.layoutWorkingArea.stopGyro()
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -233,6 +241,8 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
     /** @param direction +1 / -1 slides the layout in from the right / left, 0 swaps without animation */
     private fun switchLayout(name: String, hint: Boolean = true, direction: Int = 0) {
         val layout = layoutManager.loadLayout(name) ?: return
+        // another layout: its gyro widget (if any) starts off, the pointer of the old one must not keep moving
+        if (name != currentLayoutName) binding.layoutWorkingArea.stopGyro()
         currentLayoutName = name
         settings.selectedLayout = name
         header.setLayoutName(name, direction)
@@ -296,7 +306,10 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     override fun onTipsClicked() = showTips(firstRun = false)
     override fun onEditClicked() = setEditMode(true)
-    override fun onSettingsClicked() = ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java))
+    override fun onSettingsClicked() {
+        binding.layoutWorkingArea.stopGyro()
+        ScreenTransitions.start(this, Intent(this, SettingsActivity::class.java))
+    }
     override fun onLayoutSwiped(direction: Int) = cycleLayout(direction)
     override fun onCancelEdit() = requestLeaveEdit()
     override fun onSaveEdit() = saveEdit()
@@ -383,6 +396,7 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
 
     private fun showTips(firstRun: Boolean) {
         if (tipsDialog?.isShowing == true) return
+        binding.layoutWorkingArea.stopGyro()
         tipsDialog = TipsDialog.show(this, firstRun) { if (firstRun) settings.tipsSeen = true }
     }
 

@@ -96,6 +96,11 @@ class SettingsManager(context: Context) {
         get() = prefs.getBoolean(KEY_SWIPE_LAYOUTS, true)
         set(value) = prefs.edit().putBoolean(KEY_SWIPE_LAYOUTS, value).apply()
 
+    /** Let the gyro pointer keep running while the app is in the background / the screen is off. Off by default. */
+    var gyroInBackground: Boolean
+        get() = prefs.getBoolean(KEY_GYRO_BACKGROUND, false)
+        set(value) = prefs.edit().putBoolean(KEY_GYRO_BACKGROUND, value).apply()
+
     /** Bumped whenever the look changes so open screens know to recreate themselves. */
     var themeVersion: Int
         get() = prefs.getInt(KEY_THEME_VERSION, 0)
@@ -123,5 +128,6 @@ class SettingsManager(context: Context) {
         private const val KEY_NOTIF_ASKED = "notification_permission_asked"
         private const val KEY_TIPS_SEEN = "tips_seen"
         private const val KEY_SWIPE_LAYOUTS = "swipe_layouts"
+        private const val KEY_GYRO_BACKGROUND = "gyro_background"
     }
 }

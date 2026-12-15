@@ -117,6 +117,9 @@
     <string name="keep_screen_on">Keep screen on while connected</string>
     <string name="immersive">Full screen (hide system bars)</string>
     <string name="show_latency">Show connection / latency indicator</string>
+    <string name="section_gyro">GYRO POINTER</string>
+    <string name="gyro_background">Keep running in the background</string>
+    <string name="gyro_background_hint">Off by default: the pointer stops when you leave the app, lock the screen, change layout or open settings. When on, it keeps following the phone in the background until you tap the Gyro button again. Needs “Stay connected when the screen is off”; some phones still pause the sensor.</string>
     <string name="section_connection">CONNECTION</string>
     <string name="keep_alive">Stay connected when the screen is off (shows a notification)</string>
     <string name="battery_button">Allow background activity (battery)</string>
@@ -176,7 +179,6 @@
     <string name="notif_connected_to">Connected to %1$s</string>
     <string name="notif_tap_open">Tap to open the controls</string>
     <string name="notif_disconnected_msg">Disconnected from the notification</string>
-    <string name="gyro_reset">Gyro position reset</string>
     <string name="gyro_missing">No gyroscope on this device</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_indigo">Indigo</string>
@@ -189,8 +191,8 @@
     <string name="accent_red">Red</string>
     <string name="accent_pink">Pink</string>
     <string name="diagram_gyro">Gyro</string>
-    <string name="diagram_tap_toggle">tap: pointer on / off</string>
-    <string name="diagram_hold_recenter">hold: re-centre the pointer</string>
+    <string name="diagram_gyro_on">tap: pointer on</string>
+    <string name="diagram_gyro_off">tap again: pointer off</string>
     <string name="diagram_modifier">tap Shift once, then tap a key</string>
     <string name="tip_move_title">Move and click</string>
     <string name="tip_move_text">Slide one finger on the touchpad to move the cursor. A quick tap is a left click.</string>
@@ -209,7 +211,7 @@
     <string name="tip_layouts_title">Switch layouts</string>
     <string name="tip_layouts_text">Swipe sideways with two fingers on empty space or outside the touchpad, or with three fingers (if your phone does not use that for screenshots). You can also swipe the layout name at the top. Layouts loop around.</string>
     <string name="tip_gyro_title">Gyro pointer</string>
-    <string name="tip_gyro_text">Tap the Gyro button to point by tilting the phone. Press and hold it to re-centre the pointer.</string>
+    <string name="tip_gyro_text">Tap the Gyro button to point by tilting the phone, tap it again to switch the pointer off. To reposition the phone, switch it off, move the phone and switch it on again. It also switches off by itself when you change layout, open settings or edit.</string>
     <string name="tip_modifier_title">Shortcuts</string>
     <string name="tip_modifier_text">Tap Shift, Ctrl, Alt or Win once to hold it, then tap a key. Tap the modifier again to release it.</string>
     <string name="msg_connection_lost">Connection lost</string>

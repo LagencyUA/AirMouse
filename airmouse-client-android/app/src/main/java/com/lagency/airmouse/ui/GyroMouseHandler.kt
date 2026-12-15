@@ -11,8 +11,13 @@ import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.network.InputSink
 
 /**
- * Gyroscope pointer. Angular velocity is now integrated with the real time step between sensor events
+ * Gyroscope pointer. Angular velocity is integrated with the real time step between sensor events
  * (rad/s * dt), so the feel no longer depends on how fast a particular phone's sensor reports.
+ *
+ * A gyroscope only reports how fast the phone turns, it has no "centre", so there is nothing to re-centre:
+ * to reposition the phone, switch the pointer off, move the phone and switch it on again.
+ * The owner decides when the pointer must not run any more (layout switched, settings or edit mode opened,
+ * app left) and calls [stop].
  */
 class GyroMouseHandler(
     private val context: Context,
@@ -24,6 +29,9 @@ class GyroMouseHandler(
     private val gyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
     private var isEnabled = false
+
+    /** true while the sensor is registered and motion is being sent */
+    val isRunning: Boolean get() = isEnabled
     private var sensitivity = 1.0f
     private var lastTimestampNs = 0L
 
@@ -36,11 +44,6 @@ class GyroMouseHandler(
 
     fun toggle() {
         if (isEnabled) stop() else start()
-    }
-
-    fun reset() {
-        Toast.makeText(context, R.string.gyro_reset, Toast.LENGTH_SHORT).show()
-        lastTimestampNs = 0L
     }
 
     private fun start() {

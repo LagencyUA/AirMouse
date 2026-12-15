@@ -6,7 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.View
 import android.view.animation.LinearInterpolator
 import com.lagency.airmouse.R
@@ -64,7 +67,8 @@ class GestureDiagramView @JvmOverloads constructor(
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        textSize = 13f * resources.displayMetrics.scaledDensity
+        // SP -> px through the platform: scaledDensity is deprecated (it ignores non-linear font scaling)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
         color = textColor
     }
     private val path = Path()
@@ -244,35 +248,37 @@ class GestureDiagramView @JvmOverloads constructor(
         val cy = pad.top + pad.height() * 0.38f
         val button = RectF(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)
         val radius = bh * 0.3f
-        val inTap = t < 0.46f
-        val pressedAmount = if (inTap) seg(t, 0.1f, 0.18f) * (1f - seg(t, 0.3f, 0.38f)) else seg(t, 0.56f, 0.6f) * (1f - seg(t, 0.9f, 0.95f))
+
+        // first tap switches the pointer on, the second one off
+        val pressedAmount = maxOf(
+            seg(t, 0.1f, 0.18f) * (1f - seg(t, 0.28f, 0.34f)),
+            seg(t, 0.58f, 0.64f) * (1f - seg(t, 0.74f, 0.8f))
+        )
+        val active = seg(t, 0.2f, 0.26f) * (1f - seg(t, 0.66f, 0.72f))
 
         fillPaint.color = primary
-        fillPaint.alpha = (60 + 120 * pressedAmount).toInt()
+        fillPaint.alpha = (50 + 190 * maxOf(active, pressedAmount * 0.6f)).toInt()
         canvas.drawRoundRect(button, radius, radius, fillPaint)
         linePaint.color = primary
         linePaint.alpha = 255
         canvas.drawRoundRect(button, radius, radius, linePaint)
-        textPaint.color = textColor
-        canvas.drawText(context.getString(R.string.diagram_gyro), cx, cy + textPaint.textSize * 0.35f, textPaint)
+        textPaint.color = if (active > 0.5f) onPrimary else textColor
+        drawFitText(canvas, context.getString(R.string.diagram_gyro), cx, cy + textPaint.textSize * 0.35f, bw * 0.9f)
 
         val fx = cx + bw * 0.2f
         val fy = cy + bh * 0.25f
-        if (inTap) {
-            val a = seg(t, 0.02f, 0.1f) * (1f - seg(t, 0.38f, 0.45f))
-            finger(canvas, fx, fy, a, 1f, pressed = pressedAmount > 0.5f)
-            ripple(canvas, fx, fy, seg(t, 0.14f, 0.44f))
-            canvas.drawText(context.getString(R.string.diagram_tap_toggle), cx, pad.bottom - pad.height() * 0.1f, textPaint)
-        } else {
-            val a = seg(t, 0.48f, 0.55f) * (1f - seg(t, 0.93f, 0.99f))
-            val hold = seg(t, 0.58f, 0.9f)
-            linePaint.color = primary
-            linePaint.alpha = (255 * a).toInt()
-            val r = fingerR * 1.6f
-            canvas.drawArc(RectF(fx - r, fy - r, fx + r, fy + r), -90f, 360f * hold, false, linePaint)
-            finger(canvas, fx, fy, a, 1f, pressed = hold > 0.05f)
-            canvas.drawText(context.getString(R.string.diagram_hold_recenter), cx, pad.bottom - pad.height() * 0.1f, textPaint)
-        }
+        val second = t >= 0.46f
+        val a = if (!second) seg(t, 0.02f, 0.1f) * (1f - seg(t, 0.38f, 0.45f))
+        else seg(t, 0.48f, 0.56f) * (1f - seg(t, 0.9f, 0.97f))
+        finger(canvas, fx, fy, a, 1f, pressed = pressedAmount > 0.5f)
+        ripple(canvas, fx, fy, if (!second) seg(t, 0.14f, 0.44f) else seg(t, 0.6f, 0.9f))
+
+        textPaint.color = textColor
+        drawFitText(
+            canvas,
+            context.getString(if (second) R.string.diagram_gyro_off else R.string.diagram_gyro_on),
+            cx, pad.bottom - pad.height() * 0.1f, pad.width() * 0.9f
+        )
     }
 
     private fun drawModifier(canvas: Canvas) {
@@ -300,7 +306,7 @@ class GestureDiagramView @JvmOverloads constructor(
         ripple(canvas, s[0], s[1], seg(t, 0.14f, 0.34f))
         ripple(canvas, k[0], k[1], seg(t, 0.6f, 0.8f))
         textPaint.color = textColor
-        canvas.drawText(context.getString(R.string.diagram_modifier), pad.centerX(), pad.bottom - pad.height() * 0.1f, textPaint)
+        drawFitText(canvas, context.getString(R.string.diagram_modifier), pad.centerX(), pad.bottom - pad.height() * 0.1f, pad.width() * 0.9f)
     }
 
     private fun drawKey(canvas: Canvas, r: RectF, radius: Float, label: String, on: Float) {
@@ -311,7 +317,22 @@ class GestureDiagramView @JvmOverloads constructor(
         linePaint.alpha = 255
         canvas.drawRoundRect(r, radius, radius, linePaint)
         textPaint.color = if (on > 0.5f) onPrimary else textColor
-        canvas.drawText(label, r.centerX(), r.centerY() + textPaint.textSize * 0.35f, textPaint)
+        drawFitText(canvas, label, r.centerX(), r.centerY() + textPaint.textSize * 0.35f, r.width() * 0.9f)
+    }
+
+    /**
+     * Draws a one-line label that always fits [maxWidth]: the text shrinks (down to 70 %) and, if that is still
+     * not enough (long translations), ends with an ellipsis instead of running off the diagram.
+     */
+    private fun drawFitText(canvas: Canvas, text: String, x: Float, y: Float, maxWidth: Float) {
+        val base = textPaint.textSize
+        val width = textPaint.measureText(text)
+        if (width > maxWidth) textPaint.textSize = base * (maxWidth / width).coerceAtLeast(0.7f)
+        val shown = if (textPaint.measureText(text) > maxWidth) {
+            TextUtils.ellipsize(text, TextPaint(textPaint), maxWidth, TextUtils.TruncateAt.END).toString()
+        } else text
+        canvas.drawText(shown, x, y, textPaint)
+        textPaint.textSize = base
     }
 
     // ------------------------------------------------------------------ building blocks

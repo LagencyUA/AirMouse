@@ -3,6 +3,7 @@ package com.lagency.airmouse.ui.grid
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import com.lagency.airmouse.data.SettingsManager
 import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.ControlType
@@ -10,6 +11,7 @@ import com.lagency.airmouse.ui.GyroMouseHandler
 import com.lagency.airmouse.ui.KeyHandler
 import com.lagency.airmouse.ui.KeyboardHandler
 import com.lagency.airmouse.ui.MousePadHandler
+import kotlin.math.hypot
 
 /** Routes touches on a control (play mode) to the handler for its type. */
 internal class ControlTouchRouter(
@@ -19,11 +21,11 @@ internal class ControlTouchRouter(
     private val keys: KeyHandler,
     private val keyboard: KeyboardHandler
 ) {
-    private var gyroDownTime = 0L
-
-    private companion object {
-        const val GYRO_LONG_PRESS_MS = 200L
-    }
+    // A gyro tap is one finger that lands and lifts without moving. A second finger, a drag or a cancel
+    // (for example a layout swipe taking over the touch) is never a tap.
+    private var gyroTapValid = false
+    private var gyroDownX = 0f
+    private var gyroDownY = 0f
 
     fun onClick(control: ControlElement) {
         if (control.type == ControlType.KEYBOARD) keyboard.showKeyboard()
@@ -55,18 +57,30 @@ internal class ControlTouchRouter(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 v.isPressed = true
-                gyroDownTime = System.currentTimeMillis()
+                gyroTapValid = true
+                gyroDownX = event.x
+                gyroDownY = event.y
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_POINTER_DOWN -> gyroTapValid = false
+
+            MotionEvent.ACTION_MOVE -> if (gyroTapValid) {
+                val slop = ViewConfiguration.get(v.context).scaledTouchSlop
+                if (hypot(event.x - gyroDownX, event.y - gyroDownY) > slop) gyroTapValid = false
+            }
+
+            MotionEvent.ACTION_UP -> {
                 v.isPressed = false
-                if (System.currentTimeMillis() - gyroDownTime >= GYRO_LONG_PRESS_MS) {
-                    gyro.reset()
-                } else {
+                if (gyroTapValid) {
                     gyro.setSensitivity(control.sensitivity)
                     gyro.toggle()
                 }
-                gyroDownTime = 0
+                gyroTapValid = false
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                v.isPressed = false
+                gyroTapValid = false
             }
         }
     }

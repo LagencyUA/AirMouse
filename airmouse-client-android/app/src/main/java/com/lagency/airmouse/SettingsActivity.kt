@@ -195,6 +195,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchSwipe.isChecked = settings.swipeLayouts
         binding.switchSwipe.setOnCheckedChangeListener { _, on -> settings.swipeLayouts = on }
 
+        binding.switchGyroBackground.isChecked = settings.gyroInBackground
+        binding.switchGyroBackground.setOnCheckedChangeListener { _, on -> settings.gyroInBackground = on }
+
         binding.switchKeepAlive.isChecked = settings.keepConnectionAlive
         binding.switchKeepAlive.setOnCheckedChangeListener { _, on -> settings.keepConnectionAlive = on }
         binding.btnBattery.setOnClickListener { requestBatteryExemption() }

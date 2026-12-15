@@ -58,6 +58,10 @@ class GridSnapLayout @JvmOverloads constructor(
         set(value) {
             field = value
             if (!value) edit.clear(notify = false)
+            if (value) {
+                // widgets are being edited, nothing may keep acting on the host
+                gyroHandler.stop()
+            }
             invalidate()
         }
 
@@ -136,6 +140,15 @@ class GridSnapLayout @JvmOverloads constructor(
         controlViewById(id)?.let { edit.select(it, notify = false) }
     }
 
+    /** Switch the gyro pointer off (layout switched, settings or edit mode opened, app left). */
+    fun stopGyro() = gyroHandler.stop()
+
+    /** Make the gyro widgets show the real state of the pointer (views are re-created, the app may have been away). */
+    fun syncGyroState() {
+        val running = gyroHandler.isRunning
+        forEachControlView { v, c -> if (c.type == ControlType.GYRO_MOUSE) v.isActivated = running }
+    }
+
     fun resetModifiers() = keyHandler.resetModifiers()
     fun hideKeyboard() = keyboardHandler.hideKeyboard()
 
@@ -160,6 +173,10 @@ class GridSnapLayout @JvmOverloads constructor(
         keyboardHandler.attachTo(this) // the hidden EditText was removed with everything else
 
         data.controls.sortedBy { it.zIndex }.forEach { addView(createControlView(it)) }
+
+        // the gyro pointer belongs to a gyro widget: without one it must not keep running, with one the
+        // freshly created view has to show the real state
+        if (data.controls.none { it.type == ControlType.GYRO_MOUSE }) gyroHandler.stop() else syncGyroState()
         requestLayout()
         invalidate()
     }
