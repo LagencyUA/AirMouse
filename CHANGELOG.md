@@ -26,6 +26,9 @@ Android client 1.3.0 (versionCode 6). Client only: it works with AirMouse Host 1
 - Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
 - Tips: the gyro card now shows tap = on, tap again = off.
 
+### Planned (noted, not done yet)
+- Gyro smoothing: effective smoothing of the gyro pointer, controlled by a "smooth level" slider in the Gyro widget properties (0 = off).
+
 ## v1.2.0-client-release
 
 Android client 1.2.0 (versionCode 5). Pinch zoom and horizontal scroll need AirMouse Host 1.2.0 or newer; the
