@@ -147,8 +147,13 @@ namespace AirMouse_Host.input
 
         public void Combo(List<string>? keys)
         {
-            if (keys == null || keys.Count == 0)
+            // limit and blocklist (Ctrl+Alt+Del, Alt+F4, Win+L ...): see KeyComboPolicy
+            string? refused = KeyComboPolicy.Check(keys);
+            if (refused != null)
+            {
+                System.Diagnostics.Debug.WriteLine($"Key combination refused: {refused}");
                 return;
+            }
 
             var modifiers = new List<ushort>();
             var regular = new List<ushort>();

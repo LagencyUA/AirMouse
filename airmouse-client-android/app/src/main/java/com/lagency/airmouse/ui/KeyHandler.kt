@@ -4,6 +4,7 @@ import com.lagency.airmouse.models.ControlElement
 import com.lagency.airmouse.models.KeyPayload
 import com.lagency.airmouse.models.MousePayload
 import com.lagency.airmouse.util.Json
+import com.lagency.airmouse.util.KeyComboPolicy
 
 /**
  * Press/release handling for BUTTON controls including sticky modifiers.
@@ -67,8 +68,16 @@ class KeyHandler(
                 val p = try { gson.fromJson(control.payload, MousePayload::class.java) } catch (e: Exception) { null }
                 if (p != null) send("mouse_button", gson.toJson(p.copy(State = if (state == "down") "down" else "up")))
             }
+            // a key combination is one shot: it is sent when the finger lands, not again when it lifts
+            "key_combo" -> if (state == "down") sendCombo(control.payload)
             else -> if (control.action.isNotEmpty()) send(control.action, control.payload)
         }
+    }
+
+    private fun sendCombo(payload: String) {
+        val keys = try { gson.fromJson(payload, KeyPayload::class.java)?.Keys } catch (e: Exception) { null }
+        // the host checks again; this keeps a blocked combination from even leaving the phone
+        if (KeyComboPolicy.isAllowed(keys)) send("key_combo", payload)
     }
 
     private fun toggleModifier(control: ControlElement) {
@@ -91,6 +100,7 @@ class KeyHandler(
             // Modifiers + this key as one combo. Keys that cannot be part of a combo are ignored.
             if (!isModifierAllowedForKey(key)) return
             val combo = KeyPayload(Keys = getActiveModifierKeys() + key, State = "press")
+            if (!KeyComboPolicy.isAllowed(combo.Keys)) return
             send("key_combo", gson.toJson(combo))
         } else {
             send("key_press", gson.toJson(payload.copy(State = state)))

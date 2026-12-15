@@ -38,6 +38,11 @@
     <string name="prop_label">Підпис (порожньо = автоматично)</string>
     <string name="prop_label_auto">Автоматичний підпис: %1$s</string>
     <string name="section_action">Дія</string>
+    <string name="prop_key_combo">Комбінація клавіш</string>
+    <string name="prop_combo_modifiers">Модифікатори (до 3)</string>
+    <string name="prop_combo_key">Клавіша</string>
+    <string name="combo_need_modifier">Оберіть щонайменше один модифікатор.</string>
+    <string name="combo_blocked">Заблоковано з міркувань безпеки: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R та подібні комбінації, що закривають, блокують чи перезавантажують ПК. Комбінація має щонайбільше 4 клавіші.</string>
     <string name="prop_action_key">Клавіша або кнопка миші</string>
     <string name="prop_custom_char">Використати власний символ</string>
     <string name="prop_char_hint">Символ, напр. A</string>
@@ -46,14 +51,14 @@
     <string name="section_sensitivity">Чутливість</string>
     <string name="prop_move_sens_value">Рух: %1$.2f×</string>
     <string name="prop_scroll_sens_value">Прокрутка та масштаб: %1$.2f×</string>
+    <string name="prop_gyro_smooth_off">Згладжування: вимкнено</string>
+    <string name="prop_gyro_smooth_value">Згладжування: %1$d / 10</string>
+    <string name="prop_gyro_smooth_hint">Стабілізує вказівник, коли телефон майже нерухомий (тремтіння рук, шум датчика), а швидкі рухи залишає чуйними. Чим вище значення, тим плавніше, але з невеликим відставанням. 0 = вимкнено.</string>
     <string name="section_position">Позиція та розмір</string>
     <string name="prop_column">Стовпець</string>
     <string name="prop_row">Рядок</string>
     <string name="prop_width">Ширина</string>
     <string name="prop_height">Висота</string>
-    <string name="prop_gyro_smooth_off">Згладжування: вимкнено</string>
-    <string name="prop_gyro_smooth_value">Згладжування: %1$d / 10</string>
-    <string name="prop_gyro_smooth_hint">Стабілізує вказівник, коли телефон майже нерухомий (тремтіння рук, шум датчика), а швидкі рухи залишає чуйними. Чим вище значення, тим плавніше, але з невеликим відставанням. 0 = вимкнено.</string>
     <string name="section_layer">Шар</string>
     <string name="prop_layer">Шар</string>
     <string name="prop_layer_hint">Віджети вищого шару малюються поверх нижчих.</string>

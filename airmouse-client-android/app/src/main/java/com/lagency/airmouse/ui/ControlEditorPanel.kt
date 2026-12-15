@@ -21,6 +21,7 @@ import com.lagency.airmouse.models.ControlType
 import com.lagency.airmouse.models.KeyPayload
 import com.lagency.airmouse.models.MousePayload
 import com.lagency.airmouse.util.Json
+import com.lagency.airmouse.util.KeyComboPolicy
 
 /**
  * Property panel of one widget. Parameters are grouped in separate cards (widget, action, sensitivity,
@@ -56,6 +57,13 @@ class ControlEditorPanel(
     )
     private val keyEntries: List<String> =
         keyGroups.flatMap { (group, keys) -> listOf("--- ${context.getString(group).uppercase()} ---") + keys }
+    /** Main keys of a key combination: letters, digits and the named keys (no mouse buttons, no modifiers). */
+    private val comboKeyEntries: List<String> =
+        ('A'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() } +
+            keyGroups.filter { it.first != R.string.keys_mouse && it.first != R.string.keys_modifiers }.flatMap { it.second }
+    private val comboChips get() = listOf(
+        ui.chipComboCtrl to "CTRL", ui.chipComboShift to "SHIFT", ui.chipComboAlt to "ALT", ui.chipComboWin to "WIN"
+    )
     private val modifierKeys = setOf("CTRL", "RCTRL", "SHIFT", "RSHIFT", "ALT", "RALT", "WIN", "CAPSLOCK", "NUMLOCK")
 
     // panel size state (kept while the activity lives, so the panel opens the way the user left it)
@@ -94,6 +102,8 @@ class ControlEditorPanel(
         ui.editControlName.setText(control.name)
         setSlider(ui.seekSensitivity, ui.txtSensitivity, R.string.prop_move_sens_value, control.sensitivity)
         setSlider(ui.seekScrollSensitivity, ui.txtScrollSensitivity, R.string.prop_scroll_sens_value, control.scrollSensitivity)
+        ui.seekGyroSmoothing.value = control.smoothing.coerceIn(0, 10).toFloat()
+        ui.txtGyroSmoothing.text = smoothingLabel(control.smoothing)
 
         ui.stepZIndex.value = control.zIndex
         ui.stepW.min = 1; ui.stepH.min = 1
@@ -102,8 +112,6 @@ class ControlEditorPanel(
         ui.stepH.value = control.height
         ui.stepX.min = 0; ui.stepY.min = 0
         ui.stepX.max = gridWidth - control.width
-        ui.seekGyroSmoothing.value = control.smoothing.coerceIn(0, 10).toFloat()
-        ui.txtGyroSmoothing.text = smoothingLabel(control.smoothing)
         ui.stepY.max = gridHeight - control.height
         ui.stepX.value = control.x
         ui.stepY.value = control.y
@@ -129,6 +137,14 @@ class ControlEditorPanel(
     private fun loadButtonAction(control: ControlElement) {
         ui.checkCustomPayload.isChecked = false
         ui.editCustomPayload.setText("")
+        ui.checkKeyCombo.isChecked = control.action == "key_combo"
+        if (control.action == "key_combo") {
+            loadCombo(control)
+            ui.checkIsModifier.isChecked = false
+            showComboGroup(true)
+            return
+        }
+        showComboGroup(false)
         try {
             val key = if (control.action == "mouse_button") {
                 "MOUSE_" + gson.fromJson(control.payload, MousePayload::class.java).Button?.uppercase()
@@ -146,6 +162,54 @@ class ControlEditorPanel(
             ui.spinnerPredefinedKeys.setSelection(1)
         }
         ui.checkIsModifier.isChecked = control.isModifier
+    }
+
+    // ------------------------------------------------------------------ key combination
+
+    private fun loadCombo(control: ControlElement) {
+        val keys = try { gson.fromJson(control.payload, KeyPayload::class.java).Keys.orEmpty() } catch (e: Exception) { emptyList() }
+        comboChips.forEach { (chip, name) -> chip.isChecked = name in keys }
+        val main = keys.lastOrNull { it !in KeyComboPolicy.MODIFIERS } ?: "A"
+        ui.spinnerComboKey.setSelection(comboKeyEntries.indexOf(main).coerceAtLeast(0))
+        refreshComboState()
+    }
+
+    private fun showComboGroup(on: Boolean) {
+        ui.groupKeyCombo.visibility = if (on) View.VISIBLE else View.GONE
+        ui.groupSingleKey.visibility = if (on) View.GONE else View.VISIBLE
+        ui.checkIsModifier.visibility = if (on) View.GONE else View.VISIBLE
+        ui.txtModifierHint.visibility = if (on) View.GONE else View.VISIBLE
+    }
+
+    /** Keys of the combination described by the chips and the spinner: modifiers first, then the main key. */
+    private fun comboKeys(): List<String> {
+        val modifiers = comboChips.filter { it.first.isChecked }.map { it.second }
+        val main = ui.spinnerComboKey.selectedItem as? String ?: return modifiers
+        return modifiers + main
+    }
+
+    /** null = fine, otherwise the text that explains what is wrong. */
+    private fun comboProblem(): String? {
+        val keys = comboKeys()
+        if (keys.size < 2) return context.getString(R.string.combo_need_modifier)
+        return if (KeyComboPolicy.isAllowed(keys)) null else context.getString(R.string.combo_blocked)
+    }
+
+    private fun refreshComboState() {
+        // at most MAX_KEYS - 1 modifiers: one more key is always the main key
+        val chosen = comboChips.count { it.first.isChecked }
+        val full = chosen >= KeyComboPolicy.MAX_KEYS - 1
+        comboChips.forEach { (chip, _) -> chip.isEnabled = chip.isChecked || !full }
+
+        val problem = comboProblem()
+        val preview = comboKeys().joinToString(" + ") { it.lowercase().replaceFirstChar(Char::uppercase) }
+        ui.txtComboPreview.text = problem ?: preview
+        ui.txtComboPreview.setTextColor(
+            com.google.android.material.color.MaterialColors.getColor(
+                ui.txtComboPreview,
+                if (problem != null) com.google.android.material.R.attr.colorError else com.google.android.material.R.attr.colorOnSurfaceVariant
+            )
+        )
     }
 
     // ------------------------------------------------------------------ resize / full screen
@@ -280,6 +344,21 @@ class ControlEditorPanel(
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        ui.spinnerComboKey.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, comboKeyEntries)
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        ui.spinnerComboKey.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                refreshComboState(); refreshLabelHint()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        comboChips.forEach { (chip, _) -> chip.setOnCheckedChangeListener { _, _ -> refreshComboState(); refreshLabelHint() } }
+        ui.checkKeyCombo.setOnCheckedChangeListener { _, checked ->
+            showComboGroup(checked)
+            if (checked) refreshComboState()
+            refreshModifierOption(); refreshLabelHint()
+        }
+
         ui.checkCustomPayload.setOnCheckedChangeListener { _, checked ->
             ui.editCustomPayload.isEnabled = checked
             ui.spinnerPredefinedKeys.isEnabled = !checked
@@ -296,6 +375,9 @@ class ControlEditorPanel(
         }
         ui.seekScrollSensitivity.addOnChangeListener { _, value, _ ->
             ui.txtScrollSensitivity.text = context.getString(R.string.prop_scroll_sens_value, value)
+        }
+        ui.seekGyroSmoothing.addOnChangeListener { _, value, _ ->
+            ui.txtGyroSmoothing.text = smoothingLabel(value.toInt())
         }
 
         ui.btnCloseEditor.setOnClickListener { hide() }
@@ -329,13 +411,17 @@ class ControlEditorPanel(
         ui.sectionSensitivity.visibility = if (type == ControlType.MOUSE_PAD || type == ControlType.GYRO_MOUSE) View.VISIBLE else View.GONE
         // scroll / zoom only exist on the touchpad; the gyro pointer has just movement sensitivity
         ui.groupScrollSensitivity.visibility = if (type == ControlType.MOUSE_PAD) View.VISIBLE else View.GONE
+        ui.groupGyroSmoothing.visibility = if (type == ControlType.GYRO_MOUSE) View.VISIBLE else View.GONE
     }
+
+    private fun smoothingLabel(level: Int): String =
+        if (level <= 0) context.getString(R.string.prop_gyro_smooth_off) else context.getString(R.string.prop_gyro_smooth_value, level)
 
     private fun refreshModifierOption() {
         if (updating) return
         val custom = ui.checkCustomPayload.isChecked
         val key = ui.spinnerPredefinedKeys.selectedItem as? String ?: ""
-        val canBeModifier = selectedType() == ControlType.BUTTON && !custom && key in modifierKeys
+        val canBeModifier = selectedType() == ControlType.BUTTON && !custom && !ui.checkKeyCombo.isChecked && key in modifierKeys
         ui.checkIsModifier.isEnabled = canBeModifier
         if (!canBeModifier) ui.checkIsModifier.isChecked = false
     }
@@ -344,6 +430,10 @@ class ControlEditorPanel(
 
     /** (action, payload) for the button currently described by the panel. */
     private fun buttonAction(): Pair<String, String>? {
+        if (ui.checkKeyCombo.isChecked) {
+            val keys = comboKeys()
+            return "key_combo" to gson.toJson(KeyPayload(Keys = keys, State = "press"))
+        }
         if (ui.checkCustomPayload.isChecked) {
             val ch = ui.editCustomPayload.text.toString()
             return if (ch.isEmpty()) null else "key_press" to gson.toJson(KeyPayload(Key = ch))
@@ -372,16 +462,20 @@ class ControlEditorPanel(
     }
 
     private fun apply() {
+        if (selectedType() == ControlType.BUTTON && ui.checkKeyCombo.isChecked) {
+            comboProblem()?.let { // a blocked or incomplete combination is never saved
+                android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+        }
         val control = current ?: return
         control.type = selectedType()
         control.name = if (control.type == ControlType.BUTTON) ui.editControlName.text.toString().trim() else ""
         control.zIndex = ui.stepZIndex.value
-        ui.seekGyroSmoothing.addOnChangeListener { _, value, _ ->
-            ui.txtGyroSmoothing.text = smoothingLabel(value.toInt())
-        }
         control.isModifier = ui.checkIsModifier.isChecked
         control.sensitivity = ui.seekSensitivity.value
         control.scrollSensitivity = ui.seekScrollSensitivity.value
+        control.smoothing = if (control.type == ControlType.GYRO_MOUSE) ui.seekGyroSmoothing.value.toInt() else 0
 
         control.width = ui.stepW.value.coerceIn(1, gridWidth)
         control.height = ui.stepH.value.coerceIn(1, gridHeight)
@@ -397,8 +491,3 @@ class ControlEditorPanel(
         hide()
     }
 }
-        ui.groupGyroSmoothing.visibility = if (type == ControlType.GYRO_MOUSE) View.VISIBLE else View.GONE
-    private fun smoothingLabel(level: Int): String =
-        if (level <= 0) context.getString(R.string.prop_gyro_smooth_off) else context.getString(R.string.prop_gyro_smooth_value, level)
-
-        control.smoothing = if (control.type == ControlType.GYRO_MOUSE) ui.seekGyroSmoothing.value.toInt() else 0

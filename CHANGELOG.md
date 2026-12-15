@@ -9,6 +9,7 @@ AirMouse Host 1.3.0. The host and the Android client 1.3.0 must be updated toget
 
 ### New
 - Encrypted login (protocol 2). The PIN is no longer sent over the network, not even hashed: phone and host exchange ephemeral ECDH (P-256) keys and prove they know the PIN through a key derived from the PIN and the shared secret, so someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted and locks the address out for 30 s after 5 tries. After the login the TCP channel (keyboard text, key presses, system messages) is AES-256-GCM encrypted with a key per direction, so typed text is no longer readable on the network. Mouse motion (UDP) is still not encrypted, it carries no secret except the session token.
+- Key combinations are limited and checked on the host (`KeyComboPolicy`): at most 4 keys, no key twice, and combinations that close, lock or restart the PC are refused whatever the app or a layout file sends: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R, Ctrl+Shift+Win+B (restart graphics driver) and Ctrl+Win+F4. A combination that contains a blocked one is blocked too (Ctrl+Alt+Shift+Del). This also covers sticky modifiers + key.
 - Old 1.2.x phones (plain text PIN) are refused with a message that tells them to update the app.
 
 ## v1.3.0-client-release (in development)
@@ -34,6 +35,7 @@ Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encry
 - Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
 - Tips: the gyro card now shows tap = on, tap again = off.
 - Gyro smoothing: a "Smoothing" slider (0 = off, 1-10) in the Gyro widget properties. It is an adaptive filter: while the phone is almost still the pointer is heavily smoothed (hand tremor and sensor noise disappear, you can place the pointer precisely), the faster you turn the phone the more the filter opens, so flicks stay responsive. Measured on a simulated signal: level 5 removes about 60 % of tremor and noise and delays a fast flick by about 35 ms, level 10 removes about 85 % and delays it by about 55 ms. Layouts saved before 1.3.0 read as 0 (off).
+- New widget action "Key combination" (button properties): pick up to 3 modifiers (Ctrl, Shift, Alt, Win) and one key (letters, digits, function, arrow and special keys, media keys). It is sent once when you tap, not again when you lift your finger. The editor shows the combination, disables further modifiers at 3 and refuses to save a blocked or incomplete combination with an explanation. The app applies the same rules as the host, so a blocked combination does not even leave the phone.
 - Encrypted login with AirMouse Host 1.3.0 or newer: the PIN is never sent (see the host entry). The app tells you when a host is too old to use it.
 
 ## v1.2.0-client-release
