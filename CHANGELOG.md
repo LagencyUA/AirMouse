@@ -13,6 +13,12 @@ Android client 1.3.0 (versionCode 6). Client only: it works with AirMouse Host 1
 - Gyro pointer: a cancelled touch (for example a two-finger layout swipe starting on the Gyro widget) toggled the pointer. Only a clean tap (one finger, no movement) toggles it now.
 - Gyro pointer: the long-press "re-centre" is removed. A gyroscope only measures rotation speed and has no centre, so re-centring only dropped one sensor sample and the pointer kept moving. To reposition the phone, switch the pointer off, move the phone and switch it on again (tap, tap). A long press now simply toggles like a tap.
 - Two-finger (and three-finger) layout swipe could trigger widgets: a finger landing on a button pressed it before the swipe was recognised and the cancel turned that into a click. The press of a button is now held back for a few milliseconds (32 ms, up to 90 ms while two fingers are down outside the touchpad) and thrown away when the touch turns out to be a layout swipe; quick taps and two buttons pressed together still go through, in order. Touchpad, keyboard and gyro widgets are not delayed. The delay exists only while "Swipe to switch layouts" is on.
+- Text that was cut off:
+  - Segmented buttons (theme, language, "Add to mine / Replace mine", "Keep mine / Use this", preview "Imported / Current") ended with "..." in Ukrainian ("Додати до м...", "Використа...", "Українськ..."). Every segment is now as wide as its text needs, may use two lines and has less side padding.
+  - Tip cards: a long text (Ukrainian "Switch layouts") was cut at the bottom of the card. Cards scroll when needed and the card height adapts to the screen.
+  - Widget labels: a label longer than two lines was cut. It now shrinks (8-14 sp) to fit the widget and only ends with an ellipsis as a last resort.
+  - Layout name bubble: with a long layout name the status text and the arrow were pushed out of the bubble. The name now takes the ellipsis.
+- Widget properties: the hint "Label (empty = automatic)" was drawn over the automatic label while the field was empty and not focused (the field had two hints). The automatic label is now shown as helper text under the field.
 - Android Studio warning: `GestureDiagramView` no longer uses the deprecated `scaledDensity` (text size is converted with `TypedValue.applyDimension`).
 - Gesture diagram labels are fitted to the diagram (shrink, then ellipsis) so long translations are never cut off.
 
