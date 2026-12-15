@@ -37,6 +37,7 @@
     <string name="section_widget">Widget</string>
     <string name="prop_type">Type</string>
     <string name="prop_label">Label (empty = automatic)</string>
+    <string name="prop_label_auto">Automatic label: %1$s</string>
     <string name="section_action">Action</string>
     <string name="prop_action_key">Key or mouse button</string>
     <string name="prop_custom_char">Use a custom character instead</string>

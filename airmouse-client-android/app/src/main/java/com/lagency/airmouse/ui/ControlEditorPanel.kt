@@ -364,7 +364,9 @@ class ControlEditorPanel(
         } else {
             base.copy(type = type, name = "").displayName()
         }
-        ui.editControlName.hint = hint
+        // Not editControlName.hint: the field already has the floating label of its TextInputLayout, and a second
+        // hint drawn by the EditText itself was shown on top of it while the field was empty and not focused.
+        ui.tilControlName.helperText = context.getString(R.string.prop_label_auto, hint)
     }
 
     private fun apply() {

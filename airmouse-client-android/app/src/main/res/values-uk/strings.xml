@@ -36,6 +36,7 @@
     <string name="section_widget">Віджет</string>
     <string name="prop_type">Тип</string>
     <string name="prop_label">Підпис (порожньо = автоматично)</string>
+    <string name="prop_label_auto">Автоматичний підпис: %1$s</string>
     <string name="section_action">Дія</string>
     <string name="prop_action_key">Клавіша або кнопка миші</string>
     <string name="prop_custom_char">Використати власний символ</string>
