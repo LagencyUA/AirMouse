@@ -6,15 +6,16 @@ using Microsoft.Win32;
 namespace AirMouse_Host
 {
     /// <summary>
-    /// Windows 11 look for the tray menu: rounded corners, the Mica backdrop of the system, Segoe Fluent icons,
+    /// Windows 11 look for the tray menu: rounded corners, the blurred (acrylic) backdrop of the system, Segoe Fluent icons,
     /// rounded hover highlight, light or dark like the system. Everything is optional: on Windows 10, with an
     /// older Windows 11 build, when the user turns it off or when anything fails, the menu keeps the classic look.
     ///
-    /// How the backdrop works: DWM draws Mica behind the window and shows it where the window is "glass". For a
-    /// window whose frame is extended into the client area (DwmExtendFrameIntoClientArea) glass is every pixel
-    /// that is painted pure black. So the menu background is black (never use pure black for anything else here:
-    /// the text colours below are 1 off black on purpose) and the items are drawn on top of it.
-    /// When Mica is not available for the window, DWM shows the Mica base colour and the menu still looks right.
+    /// How the backdrop works: DWM draws the blur behind the window and shows it where the window is transparent.
+    /// The frame is extended into the client area (DwmExtendFrameIntoClientArea) and the menu background is
+    /// painted with alpha 0 (a GDI+ "SourceCopy" fill; an opaque black fill, as in the first version, stays black).
+    /// Anything painted with GDI has alpha 0 as well, so ALL text is drawn with GDI+ (see OnRenderItemText).
+    /// Mica itself is a wallpaper tint that Windows only shows for the active window, a menu is never active,
+    /// so the acrylic blur is the matching material for a menu.
     /// </summary>
     internal static class Win11Style
     {
@@ -35,7 +36,7 @@ namespace AirMouse_Host
         private const int DwmwaWindowCornerPreference = 33;
         private const int DwmwaSystembackdropType = 38;
         private const int DwmwcpRound = 2;
-        private const int DwmsbtMainWindow = 2; // Mica
+        private const int DwmsbtTransientWindow = 3; // acrylic: the blurred backdrop Windows 11 uses for menus and flyouts
 
         /// <summary>Rounded corners need Windows 11 (build 22000), the Mica switch needs 22H2 (build 22621).</summary>
         public static bool IsSupported => Environment.OSVersion.Version.Build >= 22621;
@@ -73,6 +74,22 @@ namespace AirMouse_Host
         private static Palette Colors => dark ? Dark : Light;
         private static readonly Dictionary<ToolStripItem, string> Glyphs = new();
         private static readonly List<ToolStripDropDown> Styled = new();
+
+        /// <summary>
+        /// A line of information (not clickable). It is a disabled menu item, not a ToolStripLabel: a label does not
+        /// get the icon column, so its text started further left than the text of all other items.
+        /// </summary>
+        internal sealed class InfoItem : ToolStripMenuItem
+        {
+            public InfoItem(string text) : base(text)
+            {
+                Enabled = false;
+            }
+        }
+
+        /// <summary>The info line for the current look: aligned with the items in the new style, the label as before otherwise.</summary>
+        public static ToolStripItem CreateInfo(string text, bool styled) =>
+            styled && IsSupported ? new InfoItem(text) : new ToolStripLabel(text);
 
         // ---- public API
 
@@ -159,7 +176,7 @@ namespace AirMouse_Host
                 int corner = DwmwcpRound;
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
-                int backdrop = DwmsbtMainWindow;
+                int backdrop = DwmsbtTransientWindow;
                 int hr = DwmSetWindowAttribute(hwnd, DwmwaSystembackdropType, ref backdrop, sizeof(int));
                 backdropActive = hr == 0;
                 if (backdropActive)
@@ -216,14 +233,58 @@ namespace AirMouse_Host
         private static Bitmap RenderGlyph(string fontName, string glyph, Color color)
         {
             int size = (int)Math.Round(16 * (SystemInformation.SmallIconSize.Width / 16.0));
+
+            // draw the glyph large, find where its ink really is and centre THAT in the icon: the em box of the
+            // icon font is not centred around the drawn shape, which made the icons sit off-centre
+            int big = size * 4;
+            using var canvas = new Bitmap(big, big);
+            using (var g = Graphics.FromImage(canvas))
+            {
+                g.Clear(Color.Transparent);
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                using var font = new Font(fontName, big * 0.7f, FontStyle.Regular, GraphicsUnit.Pixel);
+                using var brush = new SolidBrush(Color.White);
+                using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                g.DrawString(glyph, font, brush, new RectangleF(0, 0, big, big), format);
+            }
+
+            int minX = big, minY = big, maxX = -1, maxY = -1;
+            for (int y = 0; y < big; y++)
+                for (int x = 0; x < big; x++)
+                    if (canvas.GetPixel(x, y).A > 40)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+
             var bmp = new Bitmap(size, size);
-            using var g = Graphics.FromImage(bmp);
-            g.Clear(Color.Transparent);
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var font = new Font(fontName, size * 0.62f, FontStyle.Regular, GraphicsUnit.Pixel);
-            using var brush = new SolidBrush(color);
-            var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(glyph, font, brush, new RectangleF(0, 0, size, size), format);
+            if (maxX < 0) return bmp; // nothing was drawn (the font has no such glyph)
+
+            // scale the ink so its larger side is ~75 % of the icon, centred both ways
+            float ink = Math.Max(maxX - minX + 1, maxY - minY + 1);
+            float scale = size * 0.75f / ink;
+            float w = (maxX - minX + 1) * scale, h = (maxY - minY + 1) * scale;
+            using var gr = Graphics.FromImage(bmp);
+            gr.SmoothingMode = SmoothingMode.AntiAlias;
+            gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            gr.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            // recolour: the canvas is white ink, the menu icons use the text colour
+            var matrix = new System.Drawing.Imaging.ColorMatrix(new[]
+            {
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 0, 0 },
+                new float[] { 0, 0, 0, 1, 0 },
+                new float[] { color.R / 255f, color.G / 255f, color.B / 255f, 0, 1 }
+            });
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            attributes.SetColorMatrix(matrix);
+            gr.DrawImage(canvas,
+                new Rectangle((int)Math.Round((size - w) / 2f), (int)Math.Round((size - h) / 2f), (int)Math.Round(w), (int)Math.Round(h)),
+                minX, minY, maxX - minX + 1, maxY - minY + 1, GraphicsUnit.Pixel, attributes);
             return bmp;
         }
 
@@ -244,12 +305,23 @@ namespace AirMouse_Host
                 RoundedEdges = false;
             }
 
-            private static Color Background => backdropActive ? Color.Black : Colors.SolidBackground;
-
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
             {
-                using var brush = new SolidBrush(Background);
-                e.Graphics.FillRectangle(brush, e.AffectedBounds);
+                var g = e.Graphics;
+                if (backdropActive)
+                {
+                    // alpha 0: the backdrop shows through (SourceCopy writes the pixel as it is, SourceOver would keep it)
+                    var mode = g.CompositingMode;
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    using var clear = new SolidBrush(Color.FromArgb(0, 0, 0, 0));
+                    g.FillRectangle(clear, e.AffectedBounds);
+                    g.CompositingMode = mode;
+                }
+                else
+                {
+                    using var brush = new SolidBrush(Colors.SolidBackground);
+                    g.FillRectangle(brush, e.AffectedBounds);
+                }
             }
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
@@ -289,10 +361,29 @@ namespace AirMouse_Host
 
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
             {
-                e.TextColor = !e.Item.Enabled ? Colors.TextDisabled
-                    : e.Item is ToolStripLabel ? Colors.TextSecondary
+                var color = e.Item is InfoItem || e.Item is ToolStripLabel ? Colors.TextSecondary
+                    : !e.Item.Enabled ? Colors.TextDisabled
                     : Colors.Text;
-                base.OnRenderItemText(e);
+
+                if (!backdropActive)
+                {
+                    e.TextColor = color;
+                    base.OnRenderItemText(e);
+                    return;
+                }
+
+                // GDI text has alpha 0 and would vanish on the transparent background: draw it with GDI+
+                var g = e.Graphics;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                using var brush = new SolidBrush(color);
+                using var format = new StringFormat(StringFormat.GenericTypographic)
+                {
+                    Alignment = StringAlignment.Near,
+                    LineAlignment = StringAlignment.Center,
+                    HotkeyPrefix = HotkeyPrefix.Hide,
+                    FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
+                };
+                g.DrawString(e.Text, e.TextFont, brush, e.TextRectangle, format);
             }
 
             protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)

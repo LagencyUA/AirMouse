@@ -19,13 +19,13 @@ namespace AirMouse_Host
         private readonly AppSettings Settings;
 
         // Dynamic elements
-        private ToolStripLabel currDevLabel = null!;
+        private ToolStripItem currDevLabel = null!;
         private ToolStripMenuItem pinItem = null!;
         private ToolStripMenuItem settingsSubMenu = null!;
         private ToolStripMenuItem togglePinButton = null!;
         private ToolStripMenuItem disconnectClientButton = null!;
         private ToolStripMenuItem ipItem = null!;
-        private ToolStripLabel currLocalPort = null!;
+        private ToolStripItem currLocalPort = null!;
         private ToolStripMenuItem changePortButton = null!;
         private ToolStripMenuItem smoothingMenu = null!;
         private ToolStripMenuItem startupItem = null!;
@@ -71,12 +71,14 @@ namespace AirMouse_Host
         {
             menu = new ContextMenuStrip();
 
-            menu.Items.Add(new ToolStripLabel($"AirMouse Host v{typeof(TrayApp).Assembly.GetName().Version?.ToString(3)}"));
+            // holding Shift while the host starts gives the classic menu once (escape hatch if the new look misbehaves)
+            bool styled = Settings.Win11Style && (Control.ModifierKeys & Keys.Shift) == 0;
+            menu.Items.Add(Win11Style.CreateInfo($"AirMouse Host v{typeof(TrayApp).Assembly.GetName().Version?.ToString(3)}", styled));
             menu.Items.Add(new ToolStripSeparator());
 
             // Local IP and Port (click to copy)
             ipItem = new ToolStripMenuItem($"IP: {GetLocalIpAddress()}  (click to copy)", null, (s, e) => CopyToClipboard(GetLocalIpAddress()));
-            currLocalPort = new ToolStripLabel($"Port: {Settings.Port}");
+            currLocalPort = Win11Style.CreateInfo($"Port: {Settings.Port}", styled);
             menu.Items.Add(ipItem);
             menu.Items.Add(currLocalPort);
             menu.Items.Add(new ToolStripSeparator());
@@ -85,7 +87,7 @@ namespace AirMouse_Host
             pinItem = new ToolStripMenuItem($"PIN: {auth.CurrentPin}  (click to copy)", null, (s, e) => CopyToClipboard(auth.CurrentPin));
             menu.Items.Add(pinItem);
 
-            currDevLabel = new ToolStripLabel("No device is connected");
+            currDevLabel = Win11Style.CreateInfo("No device is connected", styled);
             menu.Items.Add(currDevLabel);
 
             disconnectClientButton = new ToolStripMenuItem("Disconnect Device", null, KickClient_Click) { Enabled = false };
@@ -140,7 +142,7 @@ namespace AirMouse_Host
 
             tray.ContextMenuStrip = menu;
 
-            if (Settings.Win11Style)
+            if (styled)
             {
                 Win11Style.Apply(menu, new Dictionary<ToolStripItem, string>
                 {
