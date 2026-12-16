@@ -10,12 +10,13 @@ namespace AirMouse_Host
     /// rounded hover highlight, light or dark like the system. Everything is optional: on Windows 10, with an
     /// older Windows 11 build, when the user turns it off or when anything fails, the menu keeps the classic look.
     ///
-    /// How the backdrop works: DWM draws the blur behind the window and shows it where the window is transparent.
-    /// The frame is extended into the client area (DwmExtendFrameIntoClientArea) and the menu background is
-    /// painted with alpha 0 (a GDI+ "SourceCopy" fill; an opaque black fill, as in the first version, stays black).
+    /// How the backdrop works: the window gets the acrylic blur accent (SetWindowCompositionAttribute) and the
+    /// menu background is painted with alpha 0 (a GDI+ "SourceCopy" fill; an opaque black fill, as in the first
+    /// version, stays black), so the blurred and tinted desktop shows through.
     /// Anything painted with GDI has alpha 0 as well, so ALL text is drawn with GDI+ (see OnRenderItemText).
     /// Mica itself is a wallpaper tint that Windows only shows for the active window, a menu is never active,
-    /// so the acrylic blur is the matching material for a menu.
+    /// so the acrylic blur is the matching material for a menu. If the blur call is refused the menu is painted
+    /// with a solid colour instead.
     /// </summary>
     internal static class Win11Style
     {
@@ -23,20 +24,34 @@ namespace AirMouse_Host
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+        // The documented system backdrop (DWMWA_SYSTEMBACKDROP_TYPE) gave no blur for a menu window, so the blur is
+        // requested the way taskbar / menu themers do it: the "accent policy" of the window (acrylic blur + tint).
+        [DllImport("user32.dll")]
+        private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct Margins
+        private struct AccentPolicy
         {
-            public int Left, Right, Top, Bottom;
+            public int AccentState;
+            public int AccentFlags;
+            public int GradientColor; // 0xAABBGGRR tint laid over the blur
+            public int AnimationId;
         }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WindowCompositionAttributeData
+        {
+            public int Attribute;
+            public IntPtr Data;
+            public int SizeOfData;
+        }
+
+        private const int WcaAccentPolicy = 19;
+        private const int AccentEnableAcrylicBlurBehind = 4;
 
         private const int DwmwaUseImmersiveDarkMode = 20;
         private const int DwmwaWindowCornerPreference = 33;
-        private const int DwmwaSystembackdropType = 38;
         private const int DwmwcpRound = 2;
-        private const int DwmsbtTransientWindow = 3; // acrylic: the blurred backdrop Windows 11 uses for menus and flyouts
 
         /// <summary>Rounded corners need Windows 11 (build 22000), the Mica switch needs 22H2 (build 22621).</summary>
         public static bool IsSupported => Environment.OSVersion.Version.Build >= 22621;
@@ -176,18 +191,28 @@ namespace AirMouse_Host
                 int corner = DwmwcpRound;
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
-                int backdrop = DwmsbtTransientWindow;
-                int hr = DwmSetWindowAttribute(hwnd, DwmwaSystembackdropType, ref backdrop, sizeof(int));
-                backdropActive = hr == 0;
-                if (backdropActive)
-                {
-                    var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                    DwmExtendFrameIntoClientArea(hwnd, ref margins);
-                }
+                backdropActive = EnableAcrylic(hwnd, dark ? unchecked((int)0xB8202020) : unchecked((int)0xBFF3F3F3));
             }
             catch
             {
                 backdropActive = false;
+            }
+        }
+
+        private static bool EnableAcrylic(IntPtr hwnd, int tint)
+        {
+            var accent = new AccentPolicy { AccentState = AccentEnableAcrylicBlurBehind, AccentFlags = 2, GradientColor = tint };
+            int size = Marshal.SizeOf(accent);
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, buffer, false);
+                var data = new WindowCompositionAttributeData { Attribute = WcaAccentPolicy, Data = buffer, SizeOfData = size };
+                return SetWindowCompositionAttribute(hwnd, ref data) != 0;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
             }
         }
 
@@ -383,7 +408,11 @@ namespace AirMouse_Host
                     HotkeyPrefix = HotkeyPrefix.Hide,
                     FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip
                 };
-                g.DrawString(e.Text, e.TextFont, brush, e.TextRectangle, format);
+                // centre on the whole item and nudge down by the descender share: the text rectangle of the renderer
+                // is centred on the em box, which makes Latin text look a little high next to the icon
+                float nudge = g.DpiY / 96f * 1.0f;
+                var area = new RectangleF(e.TextRectangle.X, nudge, e.TextRectangle.Width + 4, e.Item.Height);
+                g.DrawString(e.Text, e.TextFont, brush, area, format);
             }
 
             protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
