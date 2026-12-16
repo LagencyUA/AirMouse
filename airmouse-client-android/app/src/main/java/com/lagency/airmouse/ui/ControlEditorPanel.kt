@@ -204,10 +204,11 @@ class ControlEditorPanel(
         val problem = comboProblem()
         val preview = comboKeys().joinToString(" + ") { it.lowercase().replaceFirstChar(Char::uppercase) }
         ui.txtComboPreview.text = problem ?: preview
+        // warning red (readable on light and dark); colorError is not part of the Material R class of this project
         ui.txtComboPreview.setTextColor(
-            com.google.android.material.color.MaterialColors.getColor(
-                ui.txtComboPreview,
-                if (problem != null) com.google.android.material.R.attr.colorError else com.google.android.material.R.attr.colorOnSurfaceVariant
+            if (problem != null) 0xFFE5484D.toInt()
+            else com.google.android.material.color.MaterialColors.getColor(
+                ui.txtComboPreview, com.google.android.material.R.attr.colorOnSurfaceVariant
             )
         )
     }
