@@ -29,6 +29,8 @@ namespace AirMouse_Host
         private ToolStripMenuItem changePortButton = null!;
         private ToolStripMenuItem smoothingMenu = null!;
         private ToolStripMenuItem startupItem = null!;
+        private ToolStripMenuItem win11Item = null!;
+        private ToolStripMenuItem legacyItem = null!;
 
         public TrayApp()
         {
@@ -116,16 +118,71 @@ namespace AirMouse_Host
                 startupItem.Checked = IsStartupEnabled();
             };
 
+            legacyItem = new ToolStripMenuItem("Allow old (unencrypted) apps") { Checked = Settings.AllowLegacyClients };
+            legacyItem.Click += ToggleLegacyClients_Click;
+
             settingsSubMenu.DropDownItems.Add(togglePinButton);
             settingsSubMenu.DropDownItems.Add(changePortButton);
             settingsSubMenu.DropDownItems.Add(smoothingMenu);
             settingsSubMenu.DropDownItems.Add(startupItem);
+            settingsSubMenu.DropDownItems.Add(new ToolStripSeparator());
+            settingsSubMenu.DropDownItems.Add(legacyItem);
+
+            win11Item = new ToolStripMenuItem("Windows 11 style") { Checked = Settings.Win11Style };
+            win11Item.Click += ToggleWin11Style_Click;
+            if (Win11Style.IsSupported)
+                settingsSubMenu.DropDownItems.Add(win11Item);
             UpdatePinButtonText();
 
+            var exitItem = new ToolStripMenuItem("Exit", null, Exit);
             menu.Items.Add(settingsSubMenu);
-            menu.Items.Add("Exit", null, Exit);
+            menu.Items.Add(exitItem);
 
             tray.ContextMenuStrip = menu;
+
+            if (Settings.Win11Style)
+            {
+                Win11Style.Apply(menu, new Dictionary<ToolStripItem, string>
+                {
+                    { ipItem, "\uE774" },                // globe
+                    { pinItem, "\uE72E" },               // lock
+                    { disconnectClientButton, "\uE711" },// cancel
+                    { settingsSubMenu, "\uE713" },       // gear
+                    { exitItem, "\uE7E8" }               // power
+                });
+                SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            }
+        }
+
+        private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category != UserPreferenceCategory.General) return;
+            if (menu.IsHandleCreated) menu.BeginInvoke(new Action(Win11Style.OnSystemThemeChanged));
+            else Win11Style.OnSystemThemeChanged();
+        }
+
+        private void ToggleWin11Style_Click(object? sender, EventArgs e)
+        {
+            Settings.Win11Style = !Settings.Win11Style;
+            SettingsManager.Save(Settings);
+            win11Item.Checked = Settings.Win11Style;
+            MessageBox.Show("The menu style changes the next time AirMouse Host starts.", "AirMouse Host");
+        }
+
+        private void ToggleLegacyClients_Click(object? sender, EventArgs e)
+        {
+            if (!Settings.AllowLegacyClients)
+            {
+                var answer = MessageBox.Show(
+                    "Phones with AirMouse 1.2.x send the PIN as plain text and their keyboard input is not encrypted. " +
+                    "Anyone on your network can read it.\n\nAllow them anyway?",
+                    "Allow old apps", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer != DialogResult.Yes) return;
+            }
+
+            Settings.AllowLegacyClients = !Settings.AllowLegacyClients;
+            SettingsManager.Save(Settings);
+            legacyItem.Checked = Settings.AllowLegacyClients;
         }
 
         private void SetSmoothing(SmoothingProfile profile)
@@ -209,6 +266,7 @@ namespace AirMouse_Host
 
         public void Exit(object? sender, EventArgs e)
         {
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             tray.Visible = false;
             server.Stop(); // closes the session, TCP + UDP sockets and the motion thread
             tray.Dispose();

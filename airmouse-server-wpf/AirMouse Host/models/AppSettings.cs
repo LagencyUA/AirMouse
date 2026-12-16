@@ -12,6 +12,9 @@ namespace AirMouse_Host.models
         /// </summary>
         public bool AllowLegacyClients { get; set; } = false;
 
+        /// <summary>Windows 11 look of the tray menu (rounded, Mica, icons). Ignored where it is not supported.</summary>
+        public bool Win11Style { get; set; } = true;
+
         /// <summary>LowLatency, Balanced or Smooth.</summary>
         public string SmoothingProfile { get; set; } = "Balanced";
     }
