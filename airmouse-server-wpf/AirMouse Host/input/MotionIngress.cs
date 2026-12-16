@@ -81,13 +81,17 @@ namespace AirMouse_Host.input
                     lastX = x; lastY = y; lastW = w; lastH = h;
                 }
 
+                bool moved = x != lastX || y != lastY || w != lastW || h != lastH;
                 cumX += unchecked(x - lastX) / 256.0;
                 cumY += unchecked(y - lastY) / 256.0;
                 cumW += unchecked(w - lastW) / 256.0;
                 cumH += unchecked(h - lastH) / 256.0;
                 lastX = x; lastY = y; lastW = w; lastH = h;
 
-                player.Add(tHost, cumX, cumY, cumW, cumH, nowMs);
+                // "still here" packets (the phone keeps the radio and the clock estimate warm while the screen is open)
+                // carry no movement: they feed the clock estimate and anchor the path, nothing else
+                player.Add(tHost, cumX, cumY, cumW, cumH, nowMs, keepAlive: !moved);
+                if (MotionDiag.Enabled) MotionDiag.OnPacket(nowMs, !moved, offset, player.CurrentDelayMs);
             }
         }
 

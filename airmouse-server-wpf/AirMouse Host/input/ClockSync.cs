@@ -5,6 +5,12 @@ namespace AirMouse_Host.input
     /// The minimum is reached by the packet that suffered the least network delay, so
     /// "client time + offset" is the earliest moment the sample could have been seen on the host.
     /// The window re-evaluates continuously, which also absorbs clock drift between the two devices.
+    ///
+    /// After a pause longer than the window (the user stopped touching the pad for a few seconds) every bucket is
+    /// stale. The first packets after the pause are often late (the phone's Wi-Fi was asleep), so taking the offset
+    /// from them would put the whole timeline too late, and it would then slide back over the next seconds while the
+    /// window finds better packets: a cursor that stalls and jumps for a few seconds. So the last good offset, plus
+    /// what two crystals can drift in that time, is used as a stand-in until the window has real data again.
     /// </summary>
     internal sealed class ClockSync
     {
@@ -15,11 +21,18 @@ namespace AirMouse_Host.input
         private readonly long[] ids = new long[Buckets];
         private bool initialised;
 
+        // clock drift between two devices is tens of ppm; never trust more than a few ms per minute
+        private const double DriftPerMs = 50e-6;
+        private const double MaxDriftMs = 25.0;
+        private bool haveLast;
+        private double lastHostMs;
+
         public double Offset { get; private set; }
 
         public void Reset()
         {
             initialised = false;
+            haveLast = false;
             Offset = 0;
         }
 
@@ -40,11 +53,17 @@ namespace AirMouse_Host.input
                 initialised = true;
             }
 
+            // everything we knew has expired: start from the last offset instead of from this (maybe late) packet
+            bool afterPause = haveLast && hostNowMs - lastHostMs > Buckets * BucketMs;
+            double seed = afterPause ? Offset + Math.Min((hostNowMs - lastHostMs) * DriftPerMs, MaxDriftMs) : double.PositiveInfinity;
+            lastHostMs = hostNowMs;
+            haveLast = true;
+
             int slot = (int)(((id % Buckets) + Buckets) % Buckets);
             if (ids[slot] != id)
             {
                 ids[slot] = id;
-                mins[slot] = d;
+                mins[slot] = Math.Min(d, seed);
             }
             else if (d < mins[slot])
             {

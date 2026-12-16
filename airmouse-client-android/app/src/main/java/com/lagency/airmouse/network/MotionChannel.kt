@@ -25,9 +25,21 @@ internal class MotionChannel(
 ) {
     private class Sample(val t: Int, val x: Int, val y: Int, val s: Int, val h: Int)
 
+    private companion object {
+        const val KEEP_WARM_MS = 40L
+    }
+
     private val queue = LinkedBlockingQueue<Sample>()
     @Volatile private var running = false
     @Volatile private var udpReady = false
+
+    /**
+     * While the control screen is open an idle phone still sends a tiny "still here" sample every 40 ms (same
+     * position, new time). Without it the Wi-Fi radio of the phone and the PC go to sleep between strokes, and the
+     * first moments of the next stroke are late and bunched up (choppy cursor); the host also keeps its clock
+     * estimate and jitter statistics warm. ~1 KB/s, only while the screen is visible.
+     */
+    @Volatile var keepWarm = false
     private var socket: DatagramSocket? = null
     private var sender: Thread? = null
     private var receiver: Thread? = null
@@ -113,8 +125,9 @@ internal class MotionChannel(
         var reportedUdp: Boolean? = null
 
         while (running) {
+            val warm = keepWarm && udpReady
             val first = try {
-                queue.poll(250, TimeUnit.MILLISECONDS)
+                queue.poll(if (warm) KEEP_WARM_MS else 250L, TimeUnit.MILLISECONDS)
             } catch (_: InterruptedException) {
                 break
             }
@@ -139,7 +152,10 @@ internal class MotionChannel(
                 onTransport(udpReady)
             }
 
-            if (first == null) continue
+            if (first == null) {
+                if (warm) sendMotionPacket(motion, Sample(MotionClock.nowMs(), fbX, fbY, fbS, fbH))
+                continue
+            }
 
             var sample: Sample? = first
             var last: Sample = first

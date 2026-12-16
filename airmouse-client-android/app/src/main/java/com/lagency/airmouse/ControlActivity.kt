@@ -142,9 +142,11 @@ class ControlActivity : AppCompatActivity(), ControlHeader.Callbacks {
         if (!isEditMode) currentLayoutName?.let { switchLayout(it, hint = false) }
         // the gyro pointer may have kept running in the background (optional): show its real state again
         binding.layoutWorkingArea.syncGyroState()
+        if (!offline) networkService.keepMotionWarm(true)
     }
 
     override fun onPause() {
+        networkService.keepMotionWarm(false)
         // leaving the app (home, lock, another app): the gyro pointer stops unless the user allowed it to run on
         if (!settings.gyroInBackground) binding.layoutWorkingArea.stopGyro()
         super.onPause()

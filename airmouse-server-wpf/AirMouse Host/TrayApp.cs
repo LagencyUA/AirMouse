@@ -31,6 +31,7 @@ namespace AirMouse_Host
         private ToolStripMenuItem startupItem = null!;
         private ToolStripMenuItem win11Item = null!;
         private ToolStripMenuItem legacyItem = null!;
+        private ToolStripMenuItem motionLogItem = null!;
 
         public TrayApp()
         {
@@ -127,7 +128,11 @@ namespace AirMouse_Host
             settingsSubMenu.DropDownItems.Add(changePortButton);
             settingsSubMenu.DropDownItems.Add(smoothingMenu);
             settingsSubMenu.DropDownItems.Add(startupItem);
+            motionLogItem = new ToolStripMenuItem("Motion log (for troubleshooting)") { Checked = MotionDiag.Enabled };
+            motionLogItem.Click += ToggleMotionLog_Click;
+
             settingsSubMenu.DropDownItems.Add(new ToolStripSeparator());
+            settingsSubMenu.DropDownItems.Add(motionLogItem);
             settingsSubMenu.DropDownItems.Add(legacyItem);
 
             win11Item = new ToolStripMenuItem("Windows 11 style") { Checked = Settings.Win11Style };
@@ -169,6 +174,23 @@ namespace AirMouse_Host
             SettingsManager.Save(Settings);
             win11Item.Checked = Settings.Win11Style;
             MessageBox.Show("The menu style changes the next time AirMouse Host starts.", "AirMouse Host");
+        }
+
+        private void ToggleMotionLog_Click(object? sender, EventArgs e)
+        {
+            if (MotionDiag.Enabled)
+            {
+                MotionDiag.Stop();
+            }
+            else
+            {
+                MotionDiag.Start();
+                MessageBox.Show(
+                    "The host now writes one line per second about the motion stream to:\n\n" + MotionDiag.LogPath +
+                    "\n\nUse the pointer for a while (including a pause and then moving again), turn the log off here and send the file.",
+                    "Motion log", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            motionLogItem.Checked = MotionDiag.Enabled;
         }
 
         private void ToggleLegacyClients_Click(object? sender, EventArgs e)

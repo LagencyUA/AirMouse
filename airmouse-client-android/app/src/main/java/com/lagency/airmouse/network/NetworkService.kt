@@ -122,6 +122,11 @@ class NetworkService : InputSink {
 
     // ---- InputSink ----------------------------------------------------------------------
 
+    /** The control screen is visible (true) or not (false): see [MotionChannel.keepWarm]. */
+    fun keepMotionWarm(on: Boolean) {
+        motion.keepWarm = on
+    }
+
     override fun sendMotion(timeMs: Int, dx: Float, dy: Float, scroll: Float, hscroll: Float) {
         motion.addSample(timeMs, dx, dy, scroll, hscroll)
     }

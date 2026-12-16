@@ -7,6 +7,12 @@ other way round, but some features need the newer side (noted below).
 
 AirMouse Host 1.3.0. The host and the Android client 1.3.0 must be updated together (the encrypted login is not understood by older versions).
 
+### Fixes
+- Choppy pointer for the first moments (up to a few seconds) after the pointer was not used for a while. What the host does about it:
+  - The clock estimate between phone and PC (a 3 s sliding minimum) was forgotten during a pause, and the first packets after it are often late because the Wi-Fi radios sleep, so the timeline started wrong and slid back afterwards. The last good offset (plus the drift two crystals can have) now stands in until real data is back.
+  - "Still here" samples from the phone (same position, new time) are accepted: they keep the clock estimate and the path warm but never count as jitter, so they cannot inflate the jitter buffer (checked in a simulation: delay stays at its normal 11 ms instead of growing).
+  - Optional motion log (tray menu > Settings > "Motion log (for troubleshooting)", one CSV line per second: arrival gaps, clock steps, stalls, jitter buffer) to see what really happens if it is still choppy.
+
 ### New
 - Encrypted login (protocol 2). The PIN is no longer sent over the network, not even hashed: phone and host exchange ephemeral ECDH (P-256) keys and prove they know the PIN through a key derived from the PIN and the shared secret, so someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted and locks the address out for 30 s after 5 tries. After the login the TCP channel (keyboard text, key presses, system messages) is AES-256-GCM encrypted with a key per direction, so typed text is no longer readable on the network. Mouse motion (UDP) is still not encrypted, it carries no secret except the session token.
 - Key combinations are limited and checked on the host (`KeyComboPolicy`): at most 4 keys, no key twice, and combinations that close, lock or restart the PC are refused whatever the app or a layout file sends: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R, Ctrl+Shift+Win+B (restart graphics driver) and Ctrl+Win+F4. A combination that contains a blocked one is blocked too (Ctrl+Alt+Shift+Del). This also covers sticky modifiers + key.
@@ -20,6 +26,7 @@ AirMouse Host 1.3.0. The host and the Android client 1.3.0 must be updated toget
 Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encrypted login is not understood by older hosts.
 
 ### Fixes
+- Choppy pointer for the first moments after a pause: while the control screen is open the phone now sends a tiny "still here" sample every 40 ms when you are not touching anything (about 1 KB/s, nothing while the screen is off or the app is in the background). It keeps the Wi-Fi radios of the phone and the PC from falling asleep between strokes, which delayed and bunched up the first packets of the next stroke. Needs AirMouse Host 1.3.0 (older hosts treat it as a movement-free sample, which is harmless).
 - Gyro pointer: it kept moving the cursor when it should not. It now switches off by itself when the layout is switched, the settings or the tips are opened, edit mode is entered, a layout without a gyro widget is loaded, and when you leave the app (home, lock, another app).
 - Gyro pointer: the Gyro widget did not look active when you came back to the app (the widget was re-created while the pointer was still running). The widget now always shows the real state.
 - Gyro pointer: a cancelled touch (for example a two-finger layout swipe starting on the Gyro widget) toggled the pointer. Only a clean tap (one finger, no movement) toggles it now.

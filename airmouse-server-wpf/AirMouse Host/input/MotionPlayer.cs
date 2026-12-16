@@ -73,6 +73,8 @@ namespace AirMouse_Host.input
         private double delay;
         private double lastTickMs;
         private double lastSampleT = double.NegativeInfinity;
+        private bool lastWasKeepAlive;
+        private double lastRealArrivalMs = double.NegativeInfinity;
 
         // How old was the previous sample when the next one arrived? The buffer must be at least
         // that long, otherwise the playhead reaches the newest sample before the next exists
@@ -140,6 +142,7 @@ namespace AirMouse_Host.input
                 hasBase = false;
                 sentX = sentY = sentW = sentH = 0;
                 lastSampleT = double.NegativeInfinity;
+                lastWasKeepAlive = false;
                 ageHead = ageCount = 0;
                 delay = profile.MinDelayMs;
             }
@@ -148,7 +151,7 @@ namespace AirMouse_Host.input
         /// <summary>
         /// Add a sample. <paramref name="tMs"/> is on the host timeline; x/y/w are cumulative.
         /// </summary>
-        public void Add(double tMs, double x, double y, double w, double h, double nowMs)
+        public void Add(double tMs, double x, double y, double w, double h, double nowMs, bool keepAlive = false)
         {
             lock (gate)
             {
@@ -161,9 +164,18 @@ namespace AirMouse_Host.input
 
                 double t = tMs;
                 if (count > 0 && t < lastSampleT + 0.001)
+                {
                     t = lastSampleT + 0.001; // keep the timeline strictly increasing
+                    MotionDiag.Clamped();
+                }
 
-                if (count > 0 && t - lastSampleT < 100.0)
+                // The age of a sample tells how long the buffer must be. A "still here" sample (nothing moved) and the
+                // first real sample after one say nothing about that: the pointer is not visibly stalling.
+                bool recordAge = !keepAlive && !lastWasKeepAlive;
+                lastWasKeepAlive = keepAlive;
+                if (!keepAlive) lastRealArrivalMs = nowMs;
+
+                if (recordAge && count > 0 && t - lastSampleT < 100.0)
                 {
                     // age of the previous sample at the moment its successor shows up
                     int ai = (ageHead + ageCount) % AgeCapacity;
@@ -277,6 +289,10 @@ namespace AirMouse_Host.input
                     }
 
                     double target = nowMs - delay;
+
+                    // diagnostics: the playhead is past the newest sample while the finger is (was just) moving = a stall
+                    if (MotionDiag.Enabled && nowMs - lastRealArrivalMs < 120.0 && target > ts[(head + count - 1) % Capacity])
+                        MotionDiag.Starved(Math.Min(dt, 20.0));
 
                     while (count >= 2 && ts[(head + 1) % Capacity] <= target)
                     {
