@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS8618;CS8625;CS8600;CS8601;CS8602;CS8603;CS8604;CA1416;NU1900</NoWarn>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../airmouse-server-wpf/AirMouse Host/net/SecureChannel.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>
