@@ -20,7 +20,7 @@ namespace AirMouse_Host.input
         private static readonly List<double> Gaps = new();
         private static int packets, idlePackets, clamped;
         private static double starvedMs, lastArrival = -1, lastOffset = double.NaN, stepMax, offset, delay;
-        private static Timer? timer;
+        private static System.Threading.Timer? timer;
         private static string? path;
 
         public static string LogPath =>
@@ -34,7 +34,7 @@ namespace AirMouse_Host.input
                 Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
                 File.WriteAllText(LogPath, "time,packets,idlePackets,gapP50,gapP95,gapMax,clamped,starvedMs,delayMs,offsetMs,offsetStepMax\n");
                 Enabled = true;
-                timer = new Timer(_ => Flush(), null, 1000, 1000);
+                timer = new System.Threading.Timer(_ => Flush(), null, 1000, 1000);
             }
         }
 
