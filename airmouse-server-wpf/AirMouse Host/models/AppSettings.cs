@@ -15,6 +15,12 @@ namespace AirMouse_Host.models
         /// <summary>Windows 11 look of the tray menu (rounded, Mica, icons). Ignored where it is not supported.</summary>
         public bool Win11Style { get; set; } = true;
 
+        /// <summary>
+        /// Background of the Windows 11 style menu: "blur" (a blurred snapshot of the screen behind the menu),
+        /// "acrylic" (ask Windows for the live system backdrop; works only where Windows shows it) or "solid".
+        /// </summary>
+        public string MenuBackdrop { get; set; } = "blur";
+
         /// <summary>LowLatency, Balanced or Smooth.</summary>
         public string SmoothingProfile { get; set; } = "Balanced";
     }

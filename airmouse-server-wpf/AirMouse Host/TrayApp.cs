@@ -149,7 +149,7 @@ namespace AirMouse_Host
 
             if (styled)
             {
-                Win11Style.Apply(menu, new Dictionary<ToolStripItem, string>
+                Win11Style.Apply(menu, backdrop: Settings.MenuBackdrop, glyphs: new Dictionary<ToolStripItem, string>
                 {
                     { ipItem, "\uE774" },                // globe
                     { pinItem, "\uE72E" },               // lock

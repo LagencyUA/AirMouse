@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -10,9 +11,14 @@ namespace AirMouse_Host
     /// rounded hover highlight, light or dark like the system. Everything is optional: on Windows 10, with an
     /// older Windows 11 build, when the user turns it off or when anything fails, the menu keeps the classic look.
     ///
-    /// How the backdrop works: the window gets the acrylic blur accent (SetWindowCompositionAttribute) and the
-    /// menu background is painted with alpha 0 (a GDI+ "SourceCopy" fill; an opaque black fill, as in the first
-    /// version, stays black), so the blurred and tinted desktop shows through.
+    /// The background (setting MenuBackdrop in settings.json):
+    ///  "blur"    (default) the menu paints its own backdrop: a picture of the screen behind it is taken when the menu
+    ///            opens, blurred and tinted. Works everywhere, but it is a snapshot, not live.
+    ///            Why not the real acrylic: Windows draws acrylic (and Mica) as live blur only for windows that are
+    ///            active; a menu never is, so every system backdrop call ends in a flat fallback colour.
+    ///  "acrylic" tries the system backdrop anyway (frame extended into the client area, acrylic accent, then
+    ///            DWM backdrop type 3) and paints the menu with alpha 0 so it can show through.
+    ///  "solid"   a plain colour.
     /// Anything painted with GDI has alpha 0 as well, so ALL text is drawn with GDI+ (see OnRenderItemText).
     /// Mica itself is a wallpaper tint that Windows only shows for the active window, a menu is never active,
     /// so the acrylic blur is the matching material for a menu. If the blur call is refused the menu is painted
@@ -46,6 +52,17 @@ namespace AirMouse_Host
             public int SizeOfData;
         }
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Margins
+        {
+            public int Left, Right, Top, Bottom;
+        }
+
+        private const int DwmwaSystembackdropType = 38;
+        private const int DwmsbtTransientWindow = 3; // acrylic for transient windows (menus, flyouts)
         private const int WcaAccentPolicy = 19;
         private const int AccentEnableAcrylicBlurBehind = 4;
 
@@ -85,7 +102,10 @@ namespace AirMouse_Host
         };
 
         private static bool dark;
-        private static bool backdropActive; // DWM accepted the backdrop for the menu window
+        private enum BackdropMode { Blur, Acrylic, Solid }
+
+        private static BackdropMode mode = BackdropMode.Blur;
+        private static bool backdropActive; // "acrylic" mode only: Windows accepted the system backdrop for the menu window
         private static Palette Colors => dark ? Dark : Light;
         private static readonly Dictionary<ToolStripItem, string> Glyphs = new();
         private static readonly List<ToolStripDropDown> Styled = new();
@@ -112,11 +132,17 @@ namespace AirMouse_Host
         /// Styles the menu and every drop-down below it. <paramref name="glyphs"/> maps items to a Segoe Fluent
         /// Icons code point (for example "\uE713") that is shown as the icon of the item.
         /// </summary>
-        public static void Apply(ContextMenuStrip menu, IDictionary<ToolStripItem, string>? glyphs = null)
+        public static void Apply(ContextMenuStrip menu, IDictionary<ToolStripItem, string>? glyphs = null, string? backdrop = null)
         {
             if (!IsSupported) return;
             try
             {
+                mode = (backdrop ?? "blur").Trim().ToLowerInvariant() switch
+                {
+                    "acrylic" => BackdropMode.Acrylic,
+                    "solid" => BackdropMode.Solid,
+                    _ => BackdropMode.Blur
+                };
                 dark = IsSystemDark();
                 if (glyphs != null)
                     foreach (var pair in glyphs) Glyphs[pair.Key] = pair.Value;
@@ -169,6 +195,15 @@ namespace AirMouse_Host
             {
                 if (dropDown.Visible && dropDown.IsHandleCreated) ApplyDwm(dropDown.Handle);
             };
+            dropDown.Opened += (s, e) =>
+            {
+                if (!dropDown.IsHandleCreated) return;
+                ApplyDwm(dropDown.Handle);
+                dropDown.Invalidate();
+            };
+            // the picture of the screen behind the menu must be taken BEFORE the menu is on screen
+            dropDown.Opening += (s, e) => CaptureBackdrop(dropDown);
+            dropDown.Closed += (s, e) => ReleaseBackdrop(dropDown);
             Styled.Add(dropDown);
 
             foreach (ToolStripItem item in dropDown.Items)
@@ -191,7 +226,20 @@ namespace AirMouse_Host
                 int corner = DwmwcpRound;
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
-                backdropActive = EnableAcrylic(hwnd, dark ? unchecked((int)0xB8202020) : unchecked((int)0xBFF3F3F3));
+                if (mode != BackdropMode.Acrylic) return;
+
+                // 1. the frame goes over the whole window, so the backdrop can show where the menu is transparent
+                var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                DwmExtendFrameIntoClientArea(hwnd, ref margins);
+
+                // 2. acrylic accent; 3. if Windows refuses: the DWM backdrop type for transient windows
+                bool ok = EnableAcrylic(hwnd, dark ? unchecked((int)0xB8202020) : unchecked((int)0xBFF3F3F3));
+                if (!ok)
+                {
+                    int backdrop = DwmsbtTransientWindow;
+                    ok = DwmSetWindowAttribute(hwnd, DwmwaSystembackdropType, ref backdrop, sizeof(int)) == 0;
+                }
+                backdropActive = ok;
             }
             catch
             {
@@ -201,7 +249,7 @@ namespace AirMouse_Host
 
         private static bool EnableAcrylic(IntPtr hwnd, int tint)
         {
-            var accent = new AccentPolicy { AccentState = AccentEnableAcrylicBlurBehind, AccentFlags = 2, GradientColor = tint };
+            var accent = new AccentPolicy { AccentState = AccentEnableAcrylicBlurBehind, AccentFlags = 0, GradientColor = tint };
             int size = Marshal.SizeOf(accent);
             IntPtr buffer = Marshal.AllocHGlobal(size);
             try
@@ -236,6 +284,152 @@ namespace AirMouse_Host
                 if (FontFamily.Families.Any(f => f.Name == name))
                     return new Font(name, 9.5f);
             return SystemFonts.MenuFont ?? SystemFonts.DefaultFont;
+        }
+
+        // ---- "blur" mode: a snapshot of the screen behind the menu, blurred and tinted
+
+        private sealed class Backdrop
+        {
+            public Bitmap Shot = null!;       // the screen (the one with the mouse pointer) before the menu opened
+            public Rectangle ScreenBounds;
+            public Bitmap? Blurred;           // the part behind the menu, blurred and tinted
+            public Rectangle BlurredFor;      // screen rectangle of the menu it was made for
+            public bool BlurredDark;
+        }
+
+        private static readonly Dictionary<ToolStripDropDown, Backdrop> Backdrops = new();
+
+        private static void CaptureBackdrop(ToolStripDropDown dropDown)
+        {
+            if (mode != BackdropMode.Blur) return;
+            try
+            {
+                ReleaseBackdrop(dropDown);
+                var bounds = Screen.FromPoint(Cursor.Position).Bounds;
+                var shot = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(shot))
+                    g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+                Backdrops[dropDown] = new Backdrop { Shot = shot, ScreenBounds = bounds };
+            }
+            catch
+            {
+                // no snapshot: the menu is painted with a plain colour
+            }
+        }
+
+        private static void ReleaseBackdrop(ToolStripDropDown dropDown)
+        {
+            if (!Backdrops.Remove(dropDown, out var old)) return;
+            old.Blurred?.Dispose();
+            old.Shot.Dispose();
+        }
+
+        /// <summary>Paints the blurred snapshot over the whole menu. False = nothing to paint (use the plain colour).</summary>
+        private static bool PaintBackdrop(Graphics g, ToolStripDropDown dropDown)
+        {
+            if (mode != BackdropMode.Blur || !Backdrops.TryGetValue(dropDown, out var b)) return false;
+            try
+            {
+                var screenRect = dropDown.Bounds; // a drop-down is a top-level window: Bounds are screen coordinates
+                if (b.Blurred == null || b.BlurredFor != screenRect || b.BlurredDark != dark)
+                {
+                    b.Blurred?.Dispose();
+                    var crop = new Rectangle(screenRect.X - b.ScreenBounds.X, screenRect.Y - b.ScreenBounds.Y, screenRect.Width, screenRect.Height);
+                    b.Blurred = BlurRegion(b.Shot, crop, dark);
+                    b.BlurredFor = screenRect;
+                    b.BlurredDark = dark;
+                }
+                if (b.Blurred == null) return false;
+                g.DrawImageUnscaled(b.Blurred, 0, 0);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static Bitmap? BlurRegion(Bitmap shot, Rectangle crop, bool darkTheme)
+        {
+            if (crop.Width <= 0 || crop.Height <= 0) return null;
+
+            // blur a bit more than the menu, so its edges blur with what is around them
+            const int pad = 32;
+            const int scale = 4;
+            var full = new Rectangle(0, 0, shot.Width, shot.Height);
+            var area = Rectangle.Intersect(Rectangle.Inflate(crop, pad, pad), full);
+            if (area.Width <= 0 || area.Height <= 0) return null;
+
+            int sw = Math.Max(1, area.Width / scale), sh = Math.Max(1, area.Height / scale);
+            using var small = new Bitmap(sw, sh, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(small))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(shot, new Rectangle(0, 0, sw, sh), area, GraphicsUnit.Pixel);
+            }
+
+            BoxBlur(small, 3);
+            BoxBlur(small, 3);
+            BoxBlur(small, 3);
+
+            var result = new Bitmap(crop.Width, crop.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(result))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                // the small picture covers "area"; draw it so that "crop" fills the result
+                float k = scale;
+                var dest = new RectangleF((area.X - crop.X), (area.Y - crop.Y), sw * k, sh * k);
+                g.DrawImage(small, dest);
+                // tint: acrylic keeps a little of the colours but stays readable
+                using var tint = new SolidBrush(darkTheme ? Color.FromArgb(178, 32, 32, 32) : Color.FromArgb(185, 243, 243, 243));
+                g.FillRectangle(tint, 0, 0, result.Width, result.Height);
+            }
+            return result;
+        }
+
+        /// <summary>Separable box blur (horizontal, then vertical) of a 32 bpp bitmap, edges clamped.</summary>
+        private static void BoxBlur(Bitmap bmp, int radius)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var rect = new Rectangle(0, 0, w, h);
+            var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = data.Stride;
+                var pixels = new byte[stride * h];
+                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                var tmp = new byte[pixels.Length];
+                int span = radius * 2 + 1;
+
+                for (int y = 0; y < h; y++)
+                    for (int c = 0; c < 3; c++)
+                        for (int x = 0; x < w; x++)
+                        {
+                            int sum = 0;
+                            for (int k = -radius; k <= radius; k++)
+                                sum += pixels[y * stride + Math.Clamp(x + k, 0, w - 1) * 4 + c];
+                            tmp[y * stride + x * 4 + c] = (byte)(sum / span);
+                        }
+
+                for (int x = 0; x < w; x++)
+                    for (int c = 0; c < 3; c++)
+                        for (int y = 0; y < h; y++)
+                        {
+                            int sum = 0;
+                            for (int k = -radius; k <= radius; k++)
+                                sum += tmp[Math.Clamp(y + k, 0, h - 1) * stride + x * 4 + c];
+                            pixels[y * stride + x * 4 + c] = (byte)(sum / span);
+                        }
+
+                for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+                Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+            }
+            finally
+            {
+                bmp.UnlockBits(data);
+            }
         }
 
         // ---- icons (Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets before)
@@ -333,7 +527,10 @@ namespace AirMouse_Host
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
             {
                 var g = e.Graphics;
-                if (backdropActive)
+                if (e.ToolStrip is ToolStripDropDown dropDown && PaintBackdrop(g, dropDown))
+                    return;
+
+                if (mode == BackdropMode.Acrylic && backdropActive)
                 {
                     // alpha 0: the backdrop shows through (SourceCopy writes the pixel as it is, SourceOver would keep it)
                     var mode = g.CompositingMode;
@@ -351,8 +548,8 @@ namespace AirMouse_Host
 
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
-                // Mica: DWM draws the window border. Without it a thin line keeps the menu apart from the desktop.
-                if (backdropActive) return;
+                // Windows 11 draws the border of a rounded window itself; only the plain look needs a line
+                if (mode != BackdropMode.Solid) return;
                 using var pen = new Pen(Colors.SolidBorder);
                 var r = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
                 e.Graphics.DrawRectangle(pen, r);
@@ -390,14 +587,7 @@ namespace AirMouse_Host
                     : !e.Item.Enabled ? Colors.TextDisabled
                     : Colors.Text;
 
-                if (!backdropActive)
-                {
-                    e.TextColor = color;
-                    base.OnRenderItemText(e);
-                    return;
-                }
-
-                // GDI text has alpha 0 and would vanish on the transparent background: draw it with GDI+
+                // always GDI+: GDI text has alpha 0 and would vanish on a transparent ("acrylic") background
                 var g = e.Graphics;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 using var brush = new SolidBrush(color);
