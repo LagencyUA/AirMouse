@@ -16,10 +16,14 @@ namespace AirMouse_Host.models
         public bool Win11Style { get; set; } = true;
 
         /// <summary>
-        /// Background of the Windows 11 style menu: "blur" (a blurred snapshot of the screen behind the menu),
-        /// "acrylic" (ask Windows for the live system backdrop; works only where Windows shows it) or "solid".
+        /// Background of the Windows 11 style menu: "acrylic" (the live system backdrop; Windows shows it only with
+        /// transparency effects on and power saving off), "blur" (a blurred snapshot of the screen behind the menu)
+        /// or "solid". Changed in the tray menu: Settings > Menu background.
         /// </summary>
-        public string MenuBackdrop { get; set; } = "blur";
+        public string MenuBackdrop { get; set; } = "acrylic";
+
+        /// <summary>How opaque the tint over the menu background is, 0-100 %.</summary>
+        public int MenuOpacity { get; set; } = 72;
 
         /// <summary>LowLatency, Balanced or Smooth.</summary>
         public string SmoothingProfile { get; set; } = "Balanced";

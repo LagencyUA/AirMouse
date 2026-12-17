@@ -11,14 +11,15 @@ namespace AirMouse_Host
     /// rounded hover highlight, light or dark like the system. Everything is optional: on Windows 10, with an
     /// older Windows 11 build, when the user turns it off or when anything fails, the menu keeps the classic look.
     ///
-    /// The background (setting MenuBackdrop in settings.json):
-    ///  "blur"    (default) the menu paints its own backdrop: a picture of the screen behind it is taken when the menu
-    ///            opens, blurred and tinted. Works everywhere, but it is a snapshot, not live.
-    ///            Why not the real acrylic: Windows draws acrylic (and Mica) as live blur only for windows that are
-    ///            active; a menu never is, so every system backdrop call ends in a flat fallback colour.
-    ///  "acrylic" tries the system backdrop anyway (frame extended into the client area, acrylic accent, then
-    ///            DWM backdrop type 3) and paints the menu with alpha 0 so it can show through.
+    /// The background (tray menu > Settings > Menu background, or MenuBackdrop / MenuOpacity in settings.json):
+    ///  "acrylic" (default) asks Windows for the live system backdrop (frame extended into the client area, acrylic
+    ///            accent, then DWM backdrop type 3) and paints the menu with alpha 0 so it shows through. Windows
+    ///            shows it only when "Transparency effects" are on and power saving is off; otherwise the menu gets
+    ///            a flat colour.
+    ///  "blur"    the menu paints its own backdrop: a picture of the screen behind it is taken when the menu opens,
+    ///            blurred and tinted. Works everywhere, but it is a snapshot, not live.
     ///  "solid"   a plain colour.
+    /// The opacity (0-100 %) is how much of the tint covers the blur.
     /// Anything painted with GDI has alpha 0 as well, so ALL text is drawn with GDI+ (see OnRenderItemText).
     /// Mica itself is a wallpaper tint that Windows only shows for the active window, a menu is never active,
     /// so the acrylic blur is the matching material for a menu. If the blur call is refused the menu is painted
@@ -104,7 +105,8 @@ namespace AirMouse_Host
         private static bool dark;
         private enum BackdropMode { Blur, Acrylic, Solid }
 
-        private static BackdropMode mode = BackdropMode.Blur;
+        private static BackdropMode mode = BackdropMode.Acrylic;
+        private static int opacityPercent = 72;
         private static bool backdropActive; // "acrylic" mode only: Windows accepted the system backdrop for the menu window
         private static Palette Colors => dark ? Dark : Light;
         private static readonly Dictionary<ToolStripItem, string> Glyphs = new();
@@ -132,17 +134,14 @@ namespace AirMouse_Host
         /// Styles the menu and every drop-down below it. <paramref name="glyphs"/> maps items to a Segoe Fluent
         /// Icons code point (for example "\uE713") that is shown as the icon of the item.
         /// </summary>
-        public static void Apply(ContextMenuStrip menu, IDictionary<ToolStripItem, string>? glyphs = null, string? backdrop = null)
+        public static void Apply(ContextMenuStrip menu, IDictionary<ToolStripItem, string>? glyphs = null,
+            string? backdrop = null, int opacity = 72)
         {
             if (!IsSupported) return;
             try
             {
-                mode = (backdrop ?? "blur").Trim().ToLowerInvariant() switch
-                {
-                    "acrylic" => BackdropMode.Acrylic,
-                    "solid" => BackdropMode.Solid,
-                    _ => BackdropMode.Blur
-                };
+                mode = ParseMode(backdrop);
+                opacityPercent = Math.Clamp(opacity, 0, 100);
                 dark = IsSystemDark();
                 if (glyphs != null)
                     foreach (var pair in glyphs) Glyphs[pair.Key] = pair.Value;
@@ -152,6 +151,31 @@ namespace AirMouse_Host
             catch
             {
                 // whatever went wrong: the classic menu is better than a broken one
+            }
+        }
+
+        private static BackdropMode ParseMode(string? text) => (text ?? "acrylic").Trim().ToLowerInvariant() switch
+        {
+            "blur" => BackdropMode.Blur,
+            "solid" => BackdropMode.Solid,
+            _ => BackdropMode.Acrylic
+        };
+
+        /// <summary>Changes the background of the menu while the host runs (takes effect when the menu opens next).</summary>
+        public static void Configure(string? backdrop, int opacity)
+        {
+            mode = ParseMode(backdrop);
+            opacityPercent = Math.Clamp(opacity, 0, 100);
+            try
+            {
+                foreach (var dd in Styled)
+                {
+                    if (dd.IsHandleCreated) ApplyDwm(dd.Handle);
+                    dd.Invalidate();
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -226,14 +250,19 @@ namespace AirMouse_Host
                 int corner = DwmwcpRound;
                 DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
-                if (mode != BackdropMode.Acrylic) return;
+                if (mode != BackdropMode.Acrylic)
+                {
+                    DisableBackdrop(hwnd);
+                    backdropActive = false;
+                    return;
+                }
 
                 // 1. the frame goes over the whole window, so the backdrop can show where the menu is transparent
                 var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
                 DwmExtendFrameIntoClientArea(hwnd, ref margins);
 
                 // 2. acrylic accent; 3. if Windows refuses: the DWM backdrop type for transient windows
-                bool ok = EnableAcrylic(hwnd, dark ? unchecked((int)0xB8202020) : unchecked((int)0xBFF3F3F3));
+                bool ok = EnableAcrylic(hwnd, TintArgb());
                 if (!ok)
                 {
                     int backdrop = DwmsbtTransientWindow;
@@ -245,6 +274,36 @@ namespace AirMouse_Host
             {
                 backdropActive = false;
             }
+        }
+
+        /// <summary>Tint colour laid over the blur: dark or light, as opaque as the opacity setting says (0xAABBGGRR).</summary>
+        private static int TintArgb()
+        {
+            int alpha = (int)Math.Round(255 * opacityPercent / 100.0);
+            int grey = dark ? 32 : 243;
+            return unchecked((int)(((uint)alpha << 24) | ((uint)grey << 16) | ((uint)grey << 8) | (uint)grey));
+        }
+
+        /// <summary>Back to a normal window (after the user switched from acrylic to blur / solid).</summary>
+        private static void DisableBackdrop(IntPtr hwnd)
+        {
+            var accent = new AccentPolicy { AccentState = 0 };
+            int size = Marshal.SizeOf(accent);
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(accent, buffer, false);
+                var data = new WindowCompositionAttributeData { Attribute = WcaAccentPolicy, Data = buffer, SizeOfData = size };
+                SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+            int none = 1; // DWMSBT_NONE
+            DwmSetWindowAttribute(hwnd, DwmwaSystembackdropType, ref none, sizeof(int));
+            var margins = new Margins();
+            DwmExtendFrameIntoClientArea(hwnd, ref margins);
         }
 
         private static bool EnableAcrylic(IntPtr hwnd, int tint)
@@ -295,6 +354,7 @@ namespace AirMouse_Host
             public Bitmap? Blurred;           // the part behind the menu, blurred and tinted
             public Rectangle BlurredFor;      // screen rectangle of the menu it was made for
             public bool BlurredDark;
+            public int BlurredOpacity;
         }
 
         private static readonly Dictionary<ToolStripDropDown, Backdrop> Backdrops = new();
@@ -331,13 +391,14 @@ namespace AirMouse_Host
             try
             {
                 var screenRect = dropDown.Bounds; // a drop-down is a top-level window: Bounds are screen coordinates
-                if (b.Blurred == null || b.BlurredFor != screenRect || b.BlurredDark != dark)
+                if (b.Blurred == null || b.BlurredFor != screenRect || b.BlurredDark != dark || b.BlurredOpacity != opacityPercent)
                 {
                     b.Blurred?.Dispose();
                     var crop = new Rectangle(screenRect.X - b.ScreenBounds.X, screenRect.Y - b.ScreenBounds.Y, screenRect.Width, screenRect.Height);
                     b.Blurred = BlurRegion(b.Shot, crop, dark);
                     b.BlurredFor = screenRect;
                     b.BlurredDark = dark;
+                    b.BlurredOpacity = opacityPercent;
                 }
                 if (b.Blurred == null) return false;
                 g.DrawImageUnscaled(b.Blurred, 0, 0);
@@ -383,7 +444,8 @@ namespace AirMouse_Host
                 var dest = new RectangleF((area.X - crop.X), (area.Y - crop.Y), sw * k, sh * k);
                 g.DrawImage(small, dest);
                 // tint: acrylic keeps a little of the colours but stays readable
-                using var tint = new SolidBrush(darkTheme ? Color.FromArgb(178, 32, 32, 32) : Color.FromArgb(185, 243, 243, 243));
+                int alpha = (int)Math.Round(255 * opacityPercent / 100.0);
+                using var tint = new SolidBrush(darkTheme ? Color.FromArgb(alpha, 32, 32, 32) : Color.FromArgb(alpha, 243, 243, 243));
                 g.FillRectangle(tint, 0, 0, result.Width, result.Height);
             }
             return result;

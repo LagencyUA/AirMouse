@@ -32,6 +32,8 @@ namespace AirMouse_Host
         private ToolStripMenuItem win11Item = null!;
         private ToolStripMenuItem legacyItem = null!;
         private ToolStripMenuItem motionLogItem = null!;
+        private readonly List<(ToolStripMenuItem item, string key)> backdropItems = new();
+        private readonly List<(ToolStripMenuItem item, int percent)> opacityItems = new();
 
         public TrayApp()
         {
@@ -138,7 +140,10 @@ namespace AirMouse_Host
             win11Item = new ToolStripMenuItem("Windows 11 style") { Checked = Settings.Win11Style };
             win11Item.Click += ToggleWin11Style_Click;
             if (Win11Style.IsSupported)
+            {
                 settingsSubMenu.DropDownItems.Add(win11Item);
+                if (styled) settingsSubMenu.DropDownItems.Add(BuildBackdropMenu());
+            }
             UpdatePinButtonText();
 
             var exitItem = new ToolStripMenuItem("Exit", null, Exit);
@@ -149,7 +154,7 @@ namespace AirMouse_Host
 
             if (styled)
             {
-                Win11Style.Apply(menu, backdrop: Settings.MenuBackdrop, glyphs: new Dictionary<ToolStripItem, string>
+                Win11Style.Apply(menu, backdrop: Settings.MenuBackdrop, opacity: Settings.MenuOpacity, glyphs: new Dictionary<ToolStripItem, string>
                 {
                     { ipItem, "\uE774" },                // globe
                     { pinItem, "\uE72E" },               // lock
@@ -159,6 +164,63 @@ namespace AirMouse_Host
                 });
                 SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             }
+        }
+
+        /// <summary>Settings > Menu background: the material of the menu and how opaque its tint is. Applies at once.</summary>
+        private ToolStripMenuItem BuildBackdropMenu()
+        {
+            var root = new ToolStripMenuItem("Menu background")
+            {
+                ToolTipText = "Acrylic is live blur and needs Windows transparency effects on and power saving off. " +
+                              "The blurred snapshot works everywhere."
+            };
+
+            foreach (var (key, text) in new[]
+            {
+                ("acrylic", "Acrylic (live)"),
+                ("blur", "Blurred snapshot"),
+                ("solid", "Solid colour")
+            })
+            {
+                var item = new ToolStripMenuItem(text);
+                string k = key;
+                item.Click += (s, e) => { Settings.MenuBackdrop = k; ApplyBackdropSettings(); };
+                backdropItems.Add((item, key));
+                root.DropDownItems.Add(item);
+            }
+
+            root.DropDownItems.Add(new ToolStripSeparator());
+            var opacityMenu = new ToolStripMenuItem("Opacity");
+            foreach (int percent in new[] { 30, 45, 60, 72, 85, 100 })
+            {
+                var item = new ToolStripMenuItem($"{percent} %");
+                int pc = percent;
+                item.Click += (s, e) => { Settings.MenuOpacity = pc; ApplyBackdropSettings(); };
+                opacityItems.Add((item, percent));
+                opacityMenu.DropDownItems.Add(item);
+            }
+            root.DropDownItems.Add(opacityMenu);
+
+            RefreshBackdropChecks();
+            return root;
+        }
+
+        private void ApplyBackdropSettings()
+        {
+            SettingsManager.Save(Settings);
+            Win11Style.Configure(Settings.MenuBackdrop, Settings.MenuOpacity);
+            RefreshBackdropChecks();
+        }
+
+        private void RefreshBackdropChecks()
+        {
+            string current = (Settings.MenuBackdrop ?? "acrylic").Trim().ToLowerInvariant();
+            if (current != "blur" && current != "solid") current = "acrylic";
+            foreach (var (item, key) in backdropItems) item.Checked = key == current;
+
+            // the preset closest to the stored value is the one that is ticked
+            int nearest = opacityItems.OrderBy(o => Math.Abs(o.percent - Settings.MenuOpacity)).First().percent;
+            foreach (var (item, percent) in opacityItems) item.Checked = percent == nearest;
         }
 
         private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
