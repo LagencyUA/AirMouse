@@ -39,9 +39,12 @@
     <string name="prop_label_auto">Автоматичний підпис: %1$s</string>
     <string name="section_action">Дія</string>
     <string name="prop_key_combo">Комбінація клавіш</string>
-    <string name="prop_combo_modifiers">Модифікатори (до 3)</string>
+    <string name="prop_combo_modifiers">Модифікатори (до 3; торкніться ще раз: будь-який / лівий / правий)</string>
+    <string name="combo_left">Лівий %1$s</string>
+    <string name="combo_right">Правий %1$s</string>
+    <string name="combo_no_key">(без клавіші, лише модифікатори)</string>
     <string name="prop_combo_key">Клавіша</string>
-    <string name="combo_need_modifier">Оберіть щонайменше один модифікатор.</string>
+    <string name="combo_need_modifier">Оберіть щонайменше дві клавіші: модифікатор і клавішу або два модифікатори.</string>
     <string name="combo_blocked">Заблоковано з міркувань безпеки: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R та подібні комбінації, що закривають, блокують чи перезавантажують ПК. Комбінація має щонайбільше 4 клавіші.</string>
     <string name="prop_action_key">Клавіша або кнопка миші</string>
     <string name="prop_custom_char">Використати власний символ</string>

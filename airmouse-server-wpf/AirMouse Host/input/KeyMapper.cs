@@ -25,7 +25,7 @@ namespace AirMouse_Host.input
 
         private static readonly HashSet<string> ModifierNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            "SHIFT", "CTRL", "CONTROL", "ALT", "WIN", "RWIN", "LSHIFT", "RSHIFT", "LCTRL", "RCTRL", "LALT", "RALT"
+            "SHIFT", "CTRL", "CONTROL", "ALT", "WIN", "LWIN", "RWIN", "LSHIFT", "RSHIFT", "LCTRL", "RCTRL", "LALT", "RALT"
         };
 
         public KeyMapper()
@@ -55,6 +55,7 @@ namespace AirMouse_Host.input
             map["LALT"] = 0xA4;
             map["RALT"] = 0xA5;
             map["WIN"] = 0x5B;
+            map["LWIN"] = 0x5B;
             map["RWIN"] = 0x5C;
             map["CAPSLOCK"] = 0x14;
             map["NUMLOCK"] = 0x90;

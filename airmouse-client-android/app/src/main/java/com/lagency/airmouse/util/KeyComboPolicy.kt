@@ -10,8 +10,37 @@ package com.lagency.airmouse.util
 object KeyComboPolicy {
     const val MAX_KEYS = 4
 
-    /** Modifiers a combination widget offers (at most [MAX_KEYS] - 1 of them, one key is the main key). */
+    /** Modifiers a combination widget offers (at most [MAX_KEYS] - 1 of them), each as "any", left or right. */
     val MODIFIERS = listOf("CTRL", "SHIFT", "ALT", "WIN")
+
+    /** Name sent to the host for modifier [base] in [state]: 0 = off (null), 1 = any, 2 = left, 3 = right. */
+    fun modifierName(base: String, state: Int): String? = when (state) {
+        1 -> base
+        2 -> "L$base"
+        3 -> "R$base"
+        else -> null
+    }
+
+    /** Inverse of [modifierName] for a list of key names: 0 off, 1 any, 2 left, 3 right. */
+    fun modifierState(keys: List<String>, base: String): Int {
+        val upper = keys.map { it.trim().uppercase() }
+        return when {
+            "R$base" in upper -> 3
+            "L$base" in upper -> 2
+            base in upper || (base == "CTRL" && "CONTROL" in upper) -> 1
+            else -> 0
+        }
+    }
+
+    fun isModifier(key: String): Boolean = canonical(key) in MODIFIERS
+
+    /** Short readable name for labels: LCTRL -> LCtrl, ESC -> Esc, A -> A. */
+    fun short(key: String): String {
+        val k = key.trim().uppercase()
+        val side = if (k.length > 1 && (k[0] == 'L' || k[0] == 'R') && k.substring(1) in MODIFIERS) k.substring(0, 1) else ""
+        val core = if (side.isEmpty()) k else k.substring(1)
+        return side + if (core.length <= 1) core else core.lowercase().replaceFirstChar(Char::uppercase)
+    }
 
     /** Combinations that close, lock, restart or otherwise take the PC away from its user. */
     private val blocked = listOf(

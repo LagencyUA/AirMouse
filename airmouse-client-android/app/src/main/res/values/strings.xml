@@ -40,9 +40,12 @@
     <string name="prop_label_auto">Automatic label: %1$s</string>
     <string name="section_action">Action</string>
     <string name="prop_key_combo">Key combination</string>
-    <string name="prop_combo_modifiers">Modifiers (up to 3)</string>
+    <string name="prop_combo_modifiers">Modifiers (up to 3; tap again: any / left / right)</string>
+    <string name="combo_left">Left %1$s</string>
+    <string name="combo_right">Right %1$s</string>
+    <string name="combo_no_key">(no key, modifiers only)</string>
     <string name="prop_combo_key">Key</string>
-    <string name="combo_need_modifier">Choose at least one modifier.</string>
+    <string name="combo_need_modifier">Choose at least two keys: a modifier and a key, or two modifiers.</string>
     <string name="combo_blocked">Blocked for safety: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R and similar combinations that close, lock or restart the PC. A combination has at most 4 keys.</string>
     <string name="prop_action_key">Key or mouse button</string>
     <string name="prop_custom_char">Use a custom character instead</string>

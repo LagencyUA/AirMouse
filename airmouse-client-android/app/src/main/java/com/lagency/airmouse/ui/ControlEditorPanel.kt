@@ -61,9 +61,10 @@ class ControlEditorPanel(
     private val comboKeyEntries: List<String> =
         ('A'..'Z').map { it.toString() } + ('0'..'9').map { it.toString() } +
             keyGroups.filter { it.first != R.string.keys_mouse && it.first != R.string.keys_modifiers }.flatMap { it.second }
-    private val comboChips get() = listOf(
-        ui.chipComboCtrl to "CTRL", ui.chipComboShift to "SHIFT", ui.chipComboAlt to "ALT", ui.chipComboWin to "WIN"
-    )
+    private val comboChips get() = listOf(ui.chipComboCtrl, ui.chipComboShift, ui.chipComboAlt, ui.chipComboWin)
+
+    /** Per modifier (order of KeyComboPolicy.MODIFIERS): 0 off, 1 any, 2 left, 3 right. A tap on the chip cycles. */
+    private val modifierStates = IntArray(KeyComboPolicy.MODIFIERS.size)
     private val modifierKeys = setOf("CTRL", "RCTRL", "SHIFT", "RSHIFT", "ALT", "RALT", "WIN", "CAPSLOCK", "NUMLOCK")
 
     // panel size state (kept while the activity lives, so the panel opens the way the user left it)
@@ -168,9 +169,11 @@ class ControlEditorPanel(
 
     private fun loadCombo(control: ControlElement) {
         val keys = try { gson.fromJson(control.payload, KeyPayload::class.java).Keys.orEmpty() } catch (e: Exception) { emptyList() }
-        comboChips.forEach { (chip, name) -> chip.isChecked = name in keys }
-        val main = keys.lastOrNull { it !in KeyComboPolicy.MODIFIERS } ?: "A"
-        ui.spinnerComboKey.setSelection(comboKeyEntries.indexOf(main).coerceAtLeast(0))
+        KeyComboPolicy.MODIFIERS.forEachIndexed { i, base -> modifierStates[i] = KeyComboPolicy.modifierState(keys, base) }
+        val main = keys.lastOrNull { !KeyComboPolicy.isModifier(it) }
+        // position 0 of the spinner is "no key" (modifiers only, for example Right Ctrl + Right Shift)
+        ui.spinnerComboKey.setSelection(if (main == null) 0 else comboKeyEntries.indexOf(main.uppercase()) + 1)
+        comboChips.indices.forEach { updateChip(it) }
         refreshComboState()
     }
 
@@ -183,9 +186,21 @@ class ControlEditorPanel(
 
     /** Keys of the combination described by the chips and the spinner: modifiers first, then the main key. */
     private fun comboKeys(): List<String> {
-        val modifiers = comboChips.filter { it.first.isChecked }.map { it.second }
-        val main = ui.spinnerComboKey.selectedItem as? String ?: return modifiers
-        return modifiers + main
+        val modifiers = KeyComboPolicy.MODIFIERS.indices.mapNotNull { KeyComboPolicy.modifierName(KeyComboPolicy.MODIFIERS[it], modifierStates[it]) }
+        val position = ui.spinnerComboKey.selectedItemPosition
+        return if (position <= 0) modifiers else modifiers + comboKeyEntries[position - 1]
+    }
+
+    /** Text and checked state of a modifier chip follow its state (off / any / left / right). */
+    private fun updateChip(index: Int) {
+        val chip = comboChips[index]
+        val base = KeyComboPolicy.MODIFIERS[index].lowercase().replaceFirstChar(Char::uppercase)
+        chip.text = when (modifierStates[index]) {
+            2 -> context.getString(R.string.combo_left, base)
+            3 -> context.getString(R.string.combo_right, base)
+            else -> base
+        }
+        chip.isChecked = modifierStates[index] != 0
     }
 
     /** null = fine, otherwise the text that explains what is wrong. */
@@ -197,12 +212,12 @@ class ControlEditorPanel(
 
     private fun refreshComboState() {
         // at most MAX_KEYS - 1 modifiers: one more key is always the main key
-        val chosen = comboChips.count { it.first.isChecked }
+        val chosen = modifierStates.count { it != 0 }
         val full = chosen >= KeyComboPolicy.MAX_KEYS - 1
-        comboChips.forEach { (chip, _) -> chip.isEnabled = chip.isChecked || !full }
+        comboChips.forEachIndexed { i, chip -> chip.isEnabled = modifierStates[i] != 0 || !full }
 
         val problem = comboProblem()
-        val preview = comboKeys().joinToString(" + ") { it.lowercase().replaceFirstChar(Char::uppercase) }
+        val preview = comboKeys().joinToString(" + ") { KeyComboPolicy.short(it) }
         ui.txtComboPreview.text = problem ?: preview
         // warning red (readable on light and dark); colorError is not part of the Material R class of this project
         ui.txtComboPreview.setTextColor(
@@ -345,7 +360,9 @@ class ControlEditorPanel(
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        ui.spinnerComboKey.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, comboKeyEntries)
+        ui.spinnerComboKey.adapter = ArrayAdapter(
+            context, android.R.layout.simple_spinner_item, listOf(context.getString(R.string.combo_no_key)) + comboKeyEntries
+        )
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         ui.spinnerComboKey.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -353,7 +370,13 @@ class ControlEditorPanel(
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
-        comboChips.forEach { (chip, _) -> chip.setOnCheckedChangeListener { _, _ -> refreshComboState(); refreshLabelHint() } }
+        comboChips.forEachIndexed { i, chip ->
+            chip.setOnClickListener {
+                modifierStates[i] = (modifierStates[i] + 1) % 4
+                updateChip(i)
+                refreshComboState(); refreshLabelHint()
+            }
+        }
         ui.checkKeyCombo.setOnCheckedChangeListener { _, checked ->
             showComboGroup(checked)
             if (checked) refreshComboState()

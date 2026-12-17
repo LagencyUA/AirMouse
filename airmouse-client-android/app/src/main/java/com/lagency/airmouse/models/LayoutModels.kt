@@ -89,7 +89,7 @@ data class ControlElement(
                     "key_combo" -> {
                         try {
                             val p = gson.fromJson(payload, KeyPayload::class.java)
-                            p.Keys?.joinToString("+") ?: "Combo"
+                            p.Keys?.joinToString("+") { com.lagency.airmouse.util.KeyComboPolicy.short(it) } ?: "Combo"
                         } catch (e: Exception) { "Combo" }
                     }
                     "mouse_scroll" -> "Scroll"
