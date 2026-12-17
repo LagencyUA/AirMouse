@@ -1,31 +1,39 @@
 # Changelog
 
-Host and client are versioned and released separately. A client release works with the previous host and the
-other way round, but some features need the newer side (noted below).
+Host and client have their own version numbers, but 1.3.0 is released as one: both sides changed together.
+Older releases are listed below by side.
 
-## v1.3.0-host-release (in development)
+## v1.3.0-release
 
-AirMouse Host 1.3.0. The host and the Android client 1.3.0 must be updated together (the encrypted login is not understood by older versions).
+AirMouse Host 1.3.0 and Android client 1.3.0 (versionCode 6), released together.
 
-### Fixes
-- Choppy pointer for the first moments (up to a few seconds) after the pointer was not used for a while. What the host does about it:
-  - The clock estimate between phone and PC (a 3 s sliding minimum) was forgotten during a pause, and the first packets after it are often late because the Wi-Fi radios sleep, so the timeline started wrong and slid back afterwards. The last good offset (plus the drift two crystals can have) now stands in until real data is back.
-  - "Still here" samples from the phone (same position, new time) are accepted: they keep the clock estimate and the path warm but never count as jitter, so they cannot inflate the jitter buffer (checked in a simulation: delay stays at its normal 11 ms instead of growing).
-  - Optional motion log (tray menu > Settings > "Motion log (for troubleshooting)", one CSV line per second: arrival gaps, clock steps, stalls, jitter buffer) to see what really happens if it is still choppy.
+**Update both sides.** The new encrypted login is not understood by older versions: a 1.3.0 phone cannot log in to a
+1.2.x host (the app says so), and a 1.2.x phone is refused by a 1.3.0 host unless you allow old apps in the tray menu
+(Settings > "Allow old (unencrypted) apps", off by default).
 
-### New
-- Encrypted login (protocol 2). The PIN is no longer sent over the network, not even hashed: phone and host exchange ephemeral ECDH (P-256) keys and prove they know the PIN through a key derived from the PIN and the shared secret, so someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted and locks the address out for 30 s after 5 tries. After the login the TCP channel (keyboard text, key presses, system messages) is AES-256-GCM encrypted with a key per direction, so typed text is no longer readable on the network. Mouse motion (UDP) is still not encrypted, it carries no secret except the session token.
-- Key combinations are limited and checked on the host (`KeyComboPolicy`): at most 4 keys, no key twice, and combinations that close, lock or restart the PC are refused whatever the app or a layout file sends: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R, Ctrl+Shift+Win+B (restart graphics driver) and Ctrl+Win+F4. A combination that contains a blocked one is blocked too (Ctrl+Alt+Shift+Del). This also covers sticky modifiers + key.
-- Windows 11 style for the tray menu (Windows 11 22H2 or newer, classic look elsewhere): rounded corners, a blurred background, Segoe Fluent icons on the main items, rounded hover highlight, all texts and icons on one aligned column, light or dark following the system (also when it changes while the host runs). The blur is a snapshot of the screen behind the menu, blurred and tinted when the menu opens: Windows draws live acrylic/Mica only for active windows and a menu never is, so every system backdrop call (tried: DWM backdrop types 2 and 3, the acrylic accent, extended frame) ends in a flat colour. `MenuBackdrop` in `%AppData%\AirMouseHost\settings.json` chooses: `"blur"` (default), `"acrylic"` (asks Windows for the live backdrop anyway, in case it works on your system) or `"solid"`. Tray menu > Settings > "Windows 11 style" turns the style off (applies at the next start); holding Shift while the host starts gives the classic menu once; if anything fails the classic menu is used. The setting is `Win11Style` in the same file.
-- Tray menu > Settings > "Allow old (unencrypted) apps" lets phones with AirMouse 1.2.x log in with the old protocol again (off by default, asks for confirmation).
-- New program and tray icon, the same drawing as the Android app (graphite: dark charcoal tile, silver mouse, tonal grey arcs). The tray icon has a dot: grey = waiting for a phone, green = a phone is connected (the old icon was drawn at runtime with a different mouse). The exe now has an icon too. If an icon file cannot be loaded the old drawn icon is used.
-- Old 1.2.x phones (plain text PIN) are refused with a message that tells them to update the app.
+### Highlights
+- **Encrypted login.** The PIN is never sent over the network, and the keyboard traffic is encrypted.
+- **Key combination widget** with left/right modifiers and a safety list on the host (no Ctrl+Alt+Del, Alt+F4, Win+L ...).
+- **Gyro pointer** switches off when it should, optional smoothing, optional background mode.
+- **Smoother pointer** in the first moments after a pause.
+- New graphite icon (app, program and tray), redesigned settings, Windows 11 style tray menu.
 
-## v1.3.0-client-release (in development)
+### Security
+- Login protocol 2: ephemeral ECDH (P-256) keys from both sides plus a key stretched from the PIN (PBKDF2, 10 000 rounds) prove that both know the PIN without sending it, not even hashed. Someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted: 5 tries lock the address out for 30 s. The phone also learns that it talks to the real host (only a host that knows the PIN can produce the encrypted answer).
+- After the login the TCP channel (typed text, key presses, system messages) is AES-256-GCM encrypted, one key per direction, implicit message counter.
+- Not covered: mouse motion (UDP) is still not encrypted, it carries no secret except the session token. The login protects against listening and offline guessing, but it is not a full password-authenticated key exchange: someone who can actively sit between phone and PC and has a long time can still try guesses against a static PIN, so keep the PIN rotating (the default).
+- Key combinations are checked on the host (`KeyComboPolicy`): at most 4 keys, no key twice, and combinations that close, lock or restart the PC are refused whatever the app or a layout file sends: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R, Ctrl+Shift+Win+B (restart graphics driver), Ctrl+Win+F4. A combination that contains a blocked one is blocked too (Ctrl+Alt+Shift+Del); this also covers sticky modifiers + key.
 
-Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encrypted login is not understood by older hosts.
+### Android client - new
+- Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
+- Tips: the gyro card now shows tap = on, tap again = off.
+- Gyro smoothing: a "Smoothing" slider (0 = off, 1-10) in the Gyro widget properties. It is an adaptive filter: while the phone is almost still the pointer is heavily smoothed (hand tremor and sensor noise disappear, you can place the pointer precisely), the faster you turn the phone the more the filter opens, so flicks stay responsive. Measured on a simulated signal: level 5 removes about 60 % of tremor and noise and delays a fast flick by about 35 ms, level 10 removes about 85 % and delays it by about 55 ms. Layouts saved before 1.3.0 read as 0 (off).
+- New widget action "Key combination" (button properties): pick up to 3 modifiers and one key (letters, digits, function, arrow and special keys, media keys). Tap a modifier chip again to switch between any, left and right (Ctrl, Shift, Alt, Win), so Right Ctrl + Right Shift works; the main key is optional, so modifier-only combinations such as Right Ctrl + Right Shift (typical layout switch) are possible. It is sent once when you tap, not again when you lift your finger. The editor shows the combination, disables further modifiers at 3 and refuses to save a blocked or incomplete combination with an explanation. The app applies the same rules as the host, so a blocked combination does not even leave the phone.
+- New app icon (adaptive, themed and status bar versions): a minimal mouse with two signal arcs, identical to the host icon, in graphite (dark charcoal tile, silver mouse, tonal grey arcs). The first design (blue-violet to cyan) is kept: `python tools/icons/make_icons.py --theme violet`, or the generated files in `tools/icons/themes/violet/`. All icons come from one description in `tools/icons/make_icons.py`.
+- Settings redesigned: every group (Appearance, Language, Touchpad, Control screen, Gyro pointer, Connection, Layouts) is now a rounded card with a round icon and a title in normal case instead of a small all-caps label on a flat list. Nothing was removed or moved between groups.
+- Encrypted login with AirMouse Host 1.3.0 (see Security). The app tells you when a host is too old to use it.
 
-### Fixes
+### Android client - fixes
 - Choppy pointer for the first moments after a pause: while the control screen is open the phone now sends a tiny "still here" sample every 40 ms when you are not touching anything (about 1 KB/s, nothing while the screen is off or the app is in the background). It keeps the Wi-Fi radios of the phone and the PC from falling asleep between strokes, which delayed and bunched up the first packets of the next stroke. Needs AirMouse Host 1.3.0 (older hosts treat it as a movement-free sample, which is harmless).
 - Gyro pointer: it kept moving the cursor when it should not. It now switches off by itself when the layout is switched, the settings or the tips are opened, edit mode is entered, a layout without a gyro widget is loaded, and when you leave the app (home, lock, another app).
 - Gyro pointer: the Gyro widget did not look active when you came back to the app (the widget was re-created while the pointer was still running). The widget now always shows the real state.
@@ -41,14 +49,26 @@ Android client 1.3.0 (versionCode 6). Use it with AirMouse Host 1.3.0: the encry
 - Android Studio warning: `GestureDiagramView` no longer uses the deprecated `scaledDensity` (text size is converted with `TypedValue.applyDimension`).
 - Gesture diagram labels are fitted to the diagram (shrink, then ellipsis) so long translations are never cut off.
 
-### New
-- Settings > Gyro pointer > "Keep running in the background" (off by default). When on, the pointer keeps following the phone after you leave the app or lock the screen, until you tap the Gyro widget again. It needs "Stay connected when the screen is off" (the connection service); some phones still pause the gyroscope for background apps.
-- Tips: the gyro card now shows tap = on, tap again = off.
-- Gyro smoothing: a "Smoothing" slider (0 = off, 1-10) in the Gyro widget properties. It is an adaptive filter: while the phone is almost still the pointer is heavily smoothed (hand tremor and sensor noise disappear, you can place the pointer precisely), the faster you turn the phone the more the filter opens, so flicks stay responsive. Measured on a simulated signal: level 5 removes about 60 % of tremor and noise and delays a fast flick by about 35 ms, level 10 removes about 85 % and delays it by about 55 ms. Layouts saved before 1.3.0 read as 0 (off).
-- New widget action "Key combination" (button properties): pick up to 3 modifiers and one key (letters, digits, function, arrow and special keys, media keys). Tap a modifier chip again to switch between any, left and right (Ctrl, Shift, Alt, Win), so Right Ctrl + Right Shift works; the main key is optional, so modifier-only combinations such as Right Ctrl + Right Shift (typical layout switch) are possible. It is sent once when you tap, not again when you lift your finger. The editor shows the combination, disables further modifiers at 3 and refuses to save a blocked or incomplete combination with an explanation. The app applies the same rules as the host, so a blocked combination does not even leave the phone.
-- New app icon (adaptive, themed and status bar versions): a minimal mouse with two signal arcs, identical to the host icon, in graphite (dark charcoal tile, silver mouse, tonal grey arcs). The first design (blue-violet to cyan) is kept: `python tools/icons/make_icons.py --theme violet`, or the generated files in `tools/icons/themes/violet/`. All icons come from one description in `tools/icons/make_icons.py`.
-- Settings redesigned: every group (Appearance, Language, Touchpad, Control screen, Gyro pointer, Connection, Layouts) is now a rounded card with a round icon and a title in normal case instead of a small all-caps label on a flat list. Nothing was removed or moved between groups.
-- Encrypted login with AirMouse Host 1.3.0 or newer: the PIN is never sent (see the host entry). The app tells you when a host is too old to use it.
+### Host - new
+- Encrypted login (protocol 2). The PIN is no longer sent over the network, not even hashed: phone and host exchange ephemeral ECDH (P-256) keys and prove they know the PIN through a key derived from the PIN and the shared secret, so someone who only watches the traffic cannot test PIN guesses offline. A wrong PIN is still counted and locks the address out for 30 s after 5 tries. After the login the TCP channel (keyboard text, key presses, system messages) is AES-256-GCM encrypted with a key per direction, so typed text is no longer readable on the network. Mouse motion (UDP) is still not encrypted, it carries no secret except the session token.
+- Key combinations are limited and checked on the host (`KeyComboPolicy`): at most 4 keys, no key twice, and combinations that close, lock or restart the PC are refused whatever the app or a layout file sends: Ctrl+Alt+Del, Alt+F4, Win+L, Win+R, Ctrl+Shift+Win+B (restart graphics driver) and Ctrl+Win+F4. A combination that contains a blocked one is blocked too (Ctrl+Alt+Shift+Del). This also covers sticky modifiers + key.
+- Windows 11 style for the tray menu (Windows 11 22H2 or newer, classic look elsewhere): rounded corners, a blurred background, Segoe Fluent icons on the main items, rounded hover highlight, all texts and icons on one aligned column, light or dark following the system (also when it changes while the host runs).
+  - Tray menu > Settings > "Menu background": **Acrylic (live)** (default; Windows shows it only with transparency effects on and power saving off, otherwise a flat colour), **Blurred snapshot** (the menu blurs and tints a picture of the screen behind it, works everywhere) or **Solid colour**, and the opacity (30-100 %). Applies at once. Stored as `MenuBackdrop` and `MenuOpacity` in `%AppData%\AirMouseHost\settings.json`.
+  - Tray menu > Settings > "Windows 11 style" turns the whole style off (applies at the next start); holding Shift while the host starts gives the classic menu once; if anything fails the classic menu is used.
+- Phones with AirMouse 1.2.x (plain text PIN) are refused with a message that tells them to update the app. Tray menu > Settings > "Allow old (unencrypted) apps" lets them log in again (off by default, asks for confirmation).
+- New program and tray icon, the same drawing as the Android app (graphite: dark charcoal tile, silver mouse, tonal grey arcs). The tray icon has a dot: grey = waiting for a phone, green = a phone is connected (the old icon was drawn at runtime with a different mouse). The exe now has an icon too. If an icon file cannot be loaded the old drawn icon is used.
+
+### Host - fixes
+- Choppy pointer for the first moments (up to a few seconds) after the pointer was not used for a while. What the host does about it:
+  - The clock estimate between phone and PC (a 3 s sliding minimum) was forgotten during a pause, and the first packets after it are often late because the Wi-Fi radios sleep, so the timeline started wrong and slid back afterwards. The last good offset (plus the drift two crystals can have) now stands in until real data is back.
+  - "Still here" samples from the phone (same position, new time) are accepted: they keep the clock estimate and the path warm but never count as jitter, so they cannot inflate the jitter buffer (checked in a simulation: delay stays at its normal 11 ms instead of growing).
+  - Optional motion log (tray menu > Settings > "Motion log (for troubleshooting)", one CSV line per second: arrival gaps, clock steps, stalls, jitter buffer) to see what really happens if it is still choppy.
+
+### Known limitations
+- The Windows 11 tray style was tested on one machine. Acrylic needs transparency effects on and power saving off in Windows, otherwise use "Blurred snapshot" or "Solid colour".
+- The gyro "keep running in the background" option depends on the phone: some Android versions and makers pause the sensor for background apps.
+- The two-finger layout swipe delays the press of a button by about 32 ms while "Swipe to switch layouts" is on (turn the swipe off for instant buttons).
+- Verified by test programs (`tests/`): encrypted login between host and app code, key combination rules in both languages, motion pipeline simulations. Not covered: the UI of both apps, real Wi-Fi, sensors.
 
 ## v1.2.0-client-release
 
