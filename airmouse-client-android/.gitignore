@@ -16,6 +16,7 @@
 bin/
 gen/
 out/
+release/
 
 # Gradle files
 .gradle
@@ -36,6 +37,7 @@ proguard/
 
 # Android Studio
 /*/build/
+/*/release/
 /*/local.properties
 /*/out
 /*/*/build
